@@ -13,6 +13,10 @@ TEX = r"""\documentclass{article}
 \section{Method} See Table~\ref{t}. We we use Adam~\cite{adam}.
 % TODO only a comment
 As an AI language model, I cannot. Also [insert result here].
+
+This pivotal cornerstone is a testament to a rich tapestry of robust work.
+
+A robust and comprehensive method leverages a pivotal step.
 \begin{table}\caption{Unused}\label{unused}\end{table}
 \begin{table}\caption{Main}\label{t}\end{table}
 \bibliography{refs}
@@ -92,6 +96,9 @@ class Source(InFolder):
         said = (self.root / "checks" / "source.md").read_text()
         for wanted in ("main.tex:6 a chatbot's words", "main.tex:6 a placeholder", "`unused`", "'We we'"):
             self.assertIn(wanted, said)
+        self.assertIn("main.tex:8 4 stock words in one paragraph: `cornerstone, pivotal, tapestry, testament`", said)
+        # Words ordinary in this field are no sign.
+        self.assertNotIn("main.tex:10", said)
         self.assertNotIn("main.tex:5", said)
         self.assertNotIn("table `t`", said)
         self.assertEqual(list(cites), ["adam"])

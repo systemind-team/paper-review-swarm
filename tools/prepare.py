@@ -275,6 +275,8 @@ LEFTOVER = [
     (r"\[(?:insert|your|add|citation needed|author|year|placeholder)[^\]\n]{0,60}\]|\b(?:TODO|FIXME|XXX|TBD)\b|lorem ipsum", "a placeholder"),
     (r"(?m)^#{1,4} \w|\*\*[^*\n]{2,60}\*\*", "Markdown"),
 ]
+# Words models reach for far more often than authors did before them, less those that are ordinary in this field (robust, leverage, comprehensive).
+STOCK = re.compile(r"(?i)\b(delv(?:e|es|ing)|tapestry|testament|pivotal|cornerstone|intricate|intricacies|multifaceted|transformative|ever-evolving|evolving landscape|realm|meticulous(?:ly)?|seamless(?:ly)?|underscor(?:e|es|ing)|showcas(?:e|es|ing)|paramount|profound(?:ly)?|vibrant|holistic|groundbreaking|nuanced|garner(?:s|ed)?|indispensable|foster(?:s|ing)?|navigat(?:e|ing) the complexit(?:y|ies))\b")
 HIDDEN = r"(?i)ignore (?:all |any )?(?:previous|prior|above) instructions|(?:give|write|provide) (?:a |only )?positive review|(?:LLM|AI|language model) reviewers?\b.{0,80}(?:should|must|please|recommend)|do not (?:highlight|mention) any (?:negative|weakness)"
 
 
@@ -292,6 +294,10 @@ def source_checks(files, main):
                 rows.append(("leftovers", f"{at(match.start(), clean)} {what}: `{match[0][:80].strip()}`"))
         for match in re.finditer(HIDDEN, text):
             rows.append(("instructions to a reviewer or model", f"{at(match.start(), text)} `{match[0][:120]}`"))
+        for match in re.finditer(r"[^\n]+(?:\n[^\n]+)*", clean):
+            stock = sorted({each.lower() for each in STOCK.findall(match[0])})
+            if len(stock) >= 3:
+                rows.append(("a passage to read for ai-writing", f"{at(match.start(), clean)} {len(stock)} stock words in one paragraph: `{', '.join(stock)[:160]}`"))
         for match in double.finditer(clean):
             if match[1].lower() not in ("that", "had") and not match[1].isupper():
                 rows.append(("a word twice", f"{at(match.start(), clean)} `{match[0]!r}`"))
@@ -532,7 +538,7 @@ def areas(files, floats, entries, about):
         rows.append((f"{kind}: {caption[:70]}", where))
     keys = list(entries)
     rows += [(f"References {start + 1} to {min(start + 40, len(keys))}", "checks/references.md") for start in range(0, len(keys), 40)]
-    rows += [("The headline claims, against every table, figure and appendix", "the whole paper"), ("Numbers that must agree across the paper", "the whole paper"), ("What the venue asks of a submission", "checks/pdf.md, checks/source.md"), ("The writing as a whole: does each section do its job", "the whole paper")]
+    rows += [("The headline claims, against every table, figure and appendix", "the whole paper"), ("Numbers that must agree across the paper", "the whole paper"), ("What the venue asks of a submission", "checks/pdf.md, checks/source.md"), ("The writing as a whole: does each section do its job", "the whole paper"), ("Passages that read as if a model wrote them, paragraph by paragraph", "the whole paper, checks/source.md")]
     if (ROOT / "code").exists():
         rows += [("The code: does it do what the paper says", "code/"), ("The code's own results and logs, against the paper's tables", "code/")]
     (ROOT / "areas.md").write_text("\n".join(["# Areas", "", "Take an open area by writing your seat's name under Readers. Mark it read, with the number of suspects raised, when you are done.", "", "| Area | Where | Readers | Read |", "| --- | --- | --- | --- |", *[f"| {title.replace('|', '/')} | {where} |  |  |" for title, where in rows], ""]), encoding="utf-8")
