@@ -51,7 +51,7 @@ export type PaperReview = {
 };
 export type Parsed = { ok: true; review: PaperReview } | { ok: false; error: string };
 
-const MOST = { findings: 300, objections: 5, areas: 300, quote: 30 } as const;
+const MOST = { findings: 300, objections: 5, areas: 300, quote: 30, edits: 20, corrections: 2000 } as const;
 const record = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 const cut = (value: string, limit: number): string => [...value].slice(0, limit).join("");
 const block = (value: unknown, limit: number): string | null => (typeof value === "string" ? cut(value.replace(/\r\n?/g, "\n").replace(/[^\P{Cc}\n\t]|[\u2028\u2029\u202a-\u202e\u2066-\u2069]/gu, ""), limit).trimEnd() || null : null);
@@ -63,8 +63,8 @@ const TEXT_FILE = /^paper\/[^\p{Cc}\\]+\.(?:tex|bib|bbl|sty|cls|bst|tikz|typ)$/i
 /** What the page would not show of a line, or would show in another order than it is. */
 const UNSEEN = /[^\P{Cc}\t]|[\u2028\u2029\u202a-\u202e\u2066-\u2069]/u;
 /** Edits as agents wrote them: of a file inside the paper, each line one line and free of control characters. All or none. */
-function edits(value: unknown): Edit[] {
-  if (!Array.isArray(value) || value.length > 2000) return [];
+function edits(value: unknown, most: number): Edit[] {
+  if (!Array.isArray(value) || value.length > most) return [];
   const lines = (side: unknown): string[] | null => (Array.isArray(side) && side.length <= 400 && side.every((item) => typeof item === "string" && item.length <= 20_000 && !/[\n\r\0]/.test(item)) ? (side as string[]) : null);
   const read = value.map((item): Edit | null => {
     if (!record(item) || typeof item.file !== "string" || item.file.length > 300 || !TEXT_FILE.test(item.file) || item.file.split("/").some((part) => !part || part.startsWith(".")) || !count(item.line)) return null;
@@ -109,7 +109,7 @@ function finding(value: unknown): PaperFinding | null {
     consequence: line(value.consequence, 240),
     fix,
     proof: { how, output },
-    edits: edits(value.edits),
+    edits: edits(value.edits, MOST.edits),
     foundBy: line(value.found_by, 40),
     provedBy: line(value.proved_by, 40),
   };
@@ -140,7 +140,7 @@ export function parsePaperFindings(text: string): Parsed {
       dismissed: count(value.dismissed),
       commit: typeof paper.commit === "string" && /^[0-9a-f]{40}$/.test(paper.commit) ? paper.commit : null,
       correctedLines: count(value.corrected_lines) ?? 0,
-      corrections: edits(value.corrections),
+      corrections: edits(value.corrections, MOST.corrections),
       findings,
       objections: (Array.isArray(value.objections) ? value.objections : []).slice(0, MOST.objections).flatMap((item) => {
         if (!record(item)) return [];
