@@ -33,7 +33,8 @@ export function prepareCommand(input: GoalInput): string {
   const from = source.kind === "arxiv" ? `--arxiv ${source.id}` : source.kind === "github" ? `--github ${slugOf(source.repo)}${source.repo.ref ? ` --ref ${source.repo.ref}` : ""}` : "--inputs";
   return `python3 kit/tools/prepare.py ${from}${code ? ` --code ${slugOf(code)}` : ""}${venue ? ` --venue "${venue}"` : ""}`;
 }
-const FETCH = `[ -d kit ] || { git clone -q --depth 1 --branch ${KIT_TAG} ${KIT} "kit-$$" && mv -T "kit-$$" kit 2>/dev/null || rm -rf "kit-$$"; }`;
+/** Seats fetch at the same moment: each into a folder of its own, and the first to finish becomes `kit`. */
+const FETCH = `[ -d kit ] || { git -c advice.detachedHead=false clone -q --depth 1 --branch ${KIT_TAG} ${KIT} ".kit-$$" && mv -nT ".kit-$$" kit; }`;
 
 export function paperGoal(input: GoalInput): string {
   const { source, code, venue, time, depth = "full" } = input;
@@ -51,7 +52,7 @@ The person who asked is one of its authors. Nobody writes accept or reject, and 
 
 ## What is worth raising
 
-The authors have little time and stop reading a report that wastes it. Read everything; raise little.
+The authors have little time and stop reading a report that wastes it. Read everything, doubt freely, report little: a suspect costs one line in the Room, and what is not worth the authors' time is dropped when it is checked, not before it is said.
 
 - Raise what a good co-author would stop and change. Before you prove a suspect, ask: would the authors change the paper for this, and would it be better for it? If either answer is no, dismiss it.
 - A plain error, such as a typo or a wrong year, is always worth fixing and never worth discussing: correct it in the patch and raise nothing.
@@ -78,6 +79,7 @@ It leaves \`paper/\` (the source, a git repository: branch \`given\` is the pape
 ## How to work
 
 - Nobody leads. Take an open area by writing your seat's name under Readers in \`areas.md\` and saying \`CLAIM\` in the Room, read it, mark it read, and take the next open one in the same turn. ${quick ? "This is a quick check: read for the surface, the references, what the venue asks and the headline claims, and leave derivations and code alone unless a headline claim turns on them." : "When all are taken, read a headline area again: two readers find different things."}
+- Compare, do not skim. Every number in a sentence that a table, a figure or another section also gives is checked against it, and every total, mean, difference and percentage is recomputed, by a script over the source. Every sentence that says which way a result went ("increased", "highest", "on every task") is checked against the rows it speaks of. Say in the Room how many you compared.
 - Read a section for its surface and its claims at once. Note each claim the title, the abstract or the list of contributions rests on, and find the table, figure, proof or citation that carries it.
 - A figure or table: open its page's picture, and read the caption and every paragraph that cites it. Ask one thing at a time: what the text says of it, and whether it shows that. Models looking at a figure readily see what is not there: write the values down and compare them with the text by a script, and where you cannot read it with confidence, raise nothing.
 - Look for what is missing only where a headline claim cannot be judged without it or the venue asks for it (the number of seeds, the spread, the data split, the compute). Search the appendices first.
@@ -100,7 +102,7 @@ On the surface:
 - \`layout\`: \`??\` in print, a line or table running into the margin, a float far from its first mention. Where it is on the page of \`paper.pdf\`, never of our own build.
 - \`figure\`: a reader cannot read it or will misread it: text too small to read at print size, an axis with no label or unit, a legend that does not match, a bold value that is not the best, a figure that contradicts what the text says of it. The measurement, or the sentence it contradicts.
 - \`reference\`: an entry that does not exist, or names the wrong authors, title or year in a way a correction in the patch cannot settle. The records you found, or the searches that found none.
-- \`submission\`: what a desk check rejects by the venue's own rules for this year, read on its official pages: the page limit as it counts it, anonymity, a required section or statement. The rule quoted with its address, and what breaks it. With no venue given, raise none.
+- \`submission\`: what a desk check rejects by the venue's own rules for this year, read on its official pages: the page limit as it counts it, anonymity, a required section or statement. The rule quoted with its address, and what breaks it. With no venue given, raise none.${source.kind === "arxiv" ? " This copy is the authors' public preprint: their names, addresses and links in it are not a breach of anonymity." : ""}
 
 Underneath:
 
@@ -152,7 +154,7 @@ Papers are rejected most for what cannot be proved: thin novelty, unclear signif
 
 ## Verification
 
-- [ ] \`${FINDINGS_FILE}\` is valid JSON with \`version\` 1, and \`${REPORT_FILE}\` opens with "Fix before you submit"
+- [ ] \`${FINDINGS_FILE}\` is valid JSON with \`version\` 1, and \`${REPORT_FILE}\` is the report \`assemble.py\` wrote, with a section "Fix before you submit"
 - [ ] every finding has a \`proof\` with how it was checked and what that showed, and was proved by another seat than the one that raised it
 - [ ] no finding is a matter of taste, asks for experiments that test no named claim, or asks for a caveat, hedge or limitation its evidence does not call for
 - [ ] there are at most ten suggestions; every \`ai-writing\` suggestion names at least three signs and gives a rewrite, and nothing says who or what wrote the text
