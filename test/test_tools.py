@@ -1,0 +1,127 @@
+import io, json, os, subprocess, sys, tarfile, tempfile, unittest, zipfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+TOOLS = HERE.parent / "tools"
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(TOOLS))
+import prepare
+
+TEX = r"""\documentclass{article}
+\begin{document}
+\begin{abstract}We gain 3.1 points.\end{abstract}
+\section{Method} See Table~\ref{t}. We we use Adam~\cite{adam}.
+% TODO only a comment
+As an AI language model, I cannot. Also [insert result here].
+\begin{table}\caption{Unused}\label{unused}\end{table}
+\begin{table}\caption{Main}\label{t}\end{table}
+\bibliography{refs}
+\end{document}
+"""
+FINDING = {"severity": "high", "kind": "error", "category": "numbers", "title": "t", "file": "paper/main.tex", "line": 3, "page": 1, "quote": [r"\begin{abstract}We gain 3.1 points.\end{abstract}"], "summary": "s", "consequence": "c", "fix": "f", "proof": {"how": "h", "output": "o"}, "found_by": "codex-1", "proved_by": "codex-2"}
+
+
+class InFolder(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.root = Path(self.folder.name).resolve()
+        for name, value in (("ROOT", self.root), ("PAPER", self.root / "paper"), ("CHECKS", self.root / "checks"), ("PDF", self.root / "paper.pdf")):
+            setattr(prepare, name, value)
+        (self.root / "checks").mkdir()
+
+    def tearDown(self):
+        self.folder.cleanup()
+
+
+class Source(InFolder):
+    def test_an_archive_never_writes_outside_its_folder(self):
+        held = io.BytesIO()
+        with zipfile.ZipFile(held, "w") as archive:
+            archive.writestr("../../escaped.tex", "x")
+            archive.writestr("p/.git/hooks/pre-commit", "x")
+            archive.writestr("p/main.tex", TEX)
+        prepare.unpack(held.getvalue(), self.root / "paper")
+        tar = io.BytesIO()
+        with tarfile.open(fileobj=tar, mode="w:gz") as archive:
+            link = tarfile.TarInfo("link")
+            link.type, link.linkname = tarfile.SYMTYPE, "/etc/passwd"
+            archive.addfile(link)
+        prepare.unpack(tar.getvalue(), self.root / "paper")
+        self.assertEqual([path.relative_to(self.root).as_posix() for path in self.root.rglob("*") if path.is_file()], ["paper/p/main.tex"])
+
+    def test_a_large_file_sent_in_parts_is_put_together(self):
+        held = io.BytesIO()
+        with zipfile.ZipFile(held, "w") as archive:
+            archive.writestr("main.tex", TEX)
+        (self.root / "inputs").mkdir()
+        data = held.getvalue()
+        for number, start in enumerate(range(0, len(data), 100), 1):
+            (self.root / "inputs" / f"paper.zip.{number:03d}").write_bytes(data[start:start + 100])
+        prepare.from_inputs()
+        self.assertEqual((self.root / "paper" / "main.tex").read_text(), TEX)
+
+    def test_the_checks_find_what_is_planted_and_leave_comments_alone(self):
+        (self.root / "paper").mkdir()
+        main = self.root / "paper" / "main.tex"
+        main.write_text(TEX)
+        cites, floats = prepare.source_checks([main], main)
+        said = (self.root / "checks" / "source.md").read_text()
+        for wanted in ("main.tex:6 a chatbot's words", "main.tex:6 a placeholder", "`unused`", "'We we'"):
+            self.assertIn(wanted, said)
+        self.assertNotIn("main.tex:5", said)
+        self.assertNotIn("table `t`", said)
+        self.assertEqual(list(cites), ["adam"])
+        self.assertEqual(len(floats), 2)
+
+
+class Assemble(InFolder):
+    def setUp(self):
+        super().setUp()
+        paper = self.root / "paper"
+        paper.mkdir()
+        (paper / "main.tex").write_text(TEX)
+        env = {**os.environ, "GIT_CONFIG_GLOBAL": "/dev/null"}
+        git = lambda *command: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *command], cwd=paper, check=True, capture_output=True, env=env)
+        git("init", "-q", "-b", "given"), git("add", "-A"), git("commit", "-qm", "given"), git("checkout", "-qb", "fixes")
+        (paper / "main.tex").write_text(TEX.replace("We we use", "We use"))
+        git("commit", "-qam", "typo")
+        (self.root / "checks" / "paper.json").write_text(json.dumps({"pages": 4, "source": "attached"}))
+        (self.root / "findings").mkdir()
+        (self.root / "areas.md").write_text("| Area | Where | Readers | Read |\n| --- | --- | --- | --- |\n| Method | paper/main.tex:4 | codex-1 | yes |\n")
+        (self.root / "suspects.md").write_text("SUSPECT codex-1-1 paper/main.tex:3 — a\nPROVED codex-1-1 — b\nSUSPECT codex-1-2 x — c\nDISMISSED codex-1-2 — d\n")
+
+    def run_it(self, *flags, **changes):
+        (self.root / "findings" / "codex-1-1.json").write_text(json.dumps({**FINDING, **changes}))
+        done = subprocess.run([sys.executable, str(TOOLS / "assemble.py"), *flags], cwd=self.root, capture_output=True, text=True)
+        return done.returncode, done.stdout + done.stderr
+
+    def test_a_good_review_is_delivered_whole(self):
+        code, said = self.run_it("--final")
+        self.assertEqual(code, 0, said)
+        held = json.loads((self.root / "deliverables" / "findings.json").read_text())
+        self.assertEqual((held["suspected"], held["dismissed"], held["corrected_lines"], held["findings"][0]["id"]), (2, 1, 1, "F-01"))
+        self.assertIn("F-01 · high", (self.root / "deliverables" / "report.md").read_text())
+        patch = (self.root / "deliverables" / "fixes.patch").read_text()
+        self.assertIn("+\\section{Method} See Table~\\ref{t}. We use Adam", patch)
+
+    def test_what_an_agent_got_wrong_is_said_and_not_delivered(self):
+        for changes, words in (({"quote": ["We gain 9 points."]}, "quote is not what"), ({"line": 999}, "which has"), ({"file": "paper/../secret"}, "not in the paper"), ({"proved_by": "codex-1"}, "their own suspect"), ({"page": 9}, "page is a page"), ({"kind": "suggestion"}, "medium at most"), ({"proof": {"how": "h"}}, "proof needs")):
+            code, said = self.run_it("--final", **changes)
+            self.assertEqual(code, 1, words)
+            self.assertIn(words, said)
+            self.assertEqual(json.loads((self.root / "deliverables" / "findings.json").read_text())["findings"], [])
+
+    def test_open_suspects_and_unread_areas_hold_the_end(self):
+        with (self.root / "suspects.md").open("a") as ledger:
+            ledger.write("SUSPECT codex-2-1 x — y\n")
+        with (self.root / "areas.md").open("a") as table:
+            table.write("| Results | x |  |  |\n")
+        code, said = self.run_it("--final")
+        self.assertEqual(code, 1)
+        self.assertIn("OPEN   codex-2-1", said)
+        self.assertIn("UNREAD Results", said)
+        self.assertEqual(self.run_it()[0], 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

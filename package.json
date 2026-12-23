@@ -1,0 +1,13 @@
+{
+  "name": "paper-review-swarm",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "A swarm of agents that reads your paper before a reviewer does, and proves each thing it raises.",
+  "license": "PolyForm-Noncommercial-1.0.0",
+  "engines": { "node": ">=22.18" },
+  "scripts": {
+    "test": "node --test test/*.test.ts && python3 -m unittest discover -s test",
+    "review": "node scripts/local-review.ts"
+  }
+}
