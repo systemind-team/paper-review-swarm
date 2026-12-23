@@ -430,7 +430,8 @@ def look_up(entry, titles):
     if other:
         return "differs", other
     # A service that did not answer says nothing about the entry.
-    return ("not asked", f"no answer from {', '.join(silent)}") if silent else ("not found", f"nearest: {'; '.join(seen[:2]) or 'nothing'}")
+    near = f"nearest: {'; '.join(seen[:2]) or 'nothing'}"
+    return ("not asked", f"no answer from {', '.join(silent)}; {near}") if silent else ("not found", near)
 
 
 def dblp(answer):
@@ -465,10 +466,12 @@ def reference_checks(entries, cites):
     pool.shutdown(wait=False, cancel_futures=True)
     count = lambda verdict: sum(1 for value in results.values() if value[0] == verdict)
     lines = [f"{len(keys)} cited entries; {count('found')} found with matching authors, {count('differs')} differ from a record, {count('not found')} not found, {len(keys) - len(results) + count('not asked')} not looked up ({time.time() - started:.0f} s). {len(missing) if entries else 0} citation keys with no entry.", "",
-             "Not found is a lead only: books, reports, web pages and new preprints are often in none of these services. Look the work up by hand before raising it.", ""]
+             "Not found, or not looked up, is a lead only: books, reports, web pages and new preprints are often in none of these services. Look the work up by hand before raising it.", ""]
+    # Named one by one: an invented work is as likely among those no service answered for.
+    results = {**{key: ("not asked", "no answer in time") for key in keys}, **results}
     lines += [f"- no entry for `{key}`, cited at {cites[key]}" for key in missing if entries]
-    for verdict in ("differs", "not found"):
-        lines += [f"- {verdict}: `{key}` ({entries[key][0]}) {results[key][1]}" for key in keys if key in results and results[key][0] == verdict]
+    for verdict, said in (("differs", "differs"), ("not found", "not found"), ("not asked", "not looked up")):
+        lines += [f"- {said}: `{key}` ({entries[key][0]}) {results[key][1]}" for key in keys if results[key][0] == verdict]
     write("references.md", lines)
 
 
@@ -538,6 +541,10 @@ def areas(files, floats, entries, about):
         rows.append((f"{kind}: {caption[:70]}", where))
     keys = list(entries)
     rows += [(f"References {start + 1} to {min(start + 40, len(keys))}", "checks/references.md") for start in range(0, len(keys), 40)]
+    # One line of a long list is easily passed over: a work no service vouched for is a question of its own, and somebody answers it.
+    unknown = re.findall(r"(?m)^- not (?:found|looked up): (`[^`]+`)", read(CHECKS / "references.md")) if (CHECKS / "references.md").exists() else []
+    most = max(3, -(-len(unknown) // 10))
+    rows += [(f"Is there such a work: {', '.join(unknown[start:start + most])}", "checks/references.md") for start in range(0, len(unknown), most)]
     rows += [("The headline claims, against every table, figure and appendix", "the whole paper"), ("Numbers that must agree across the paper", "the whole paper"), ("What the venue asks of a submission", "checks/pdf.md, checks/source.md"), ("The writing as a whole: does each section do its job", "the whole paper"), ("Passages that read as if a model wrote them, paragraph by paragraph", "the whole paper, checks/source.md")]
     if (ROOT / "code").exists():
         rows += [("The code: does it do what the paper says", "code/"), ("The code's own results and logs, against the paper's tables", "code/")]

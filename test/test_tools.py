@@ -106,6 +106,42 @@ class Source(InFolder):
 
 
 class References(unittest.TestCase):
+    def test_a_work_no_service_answered_for_is_named(self):
+        held = prepare.CHECKS, prepare.look_up, prepare.arxiv_titles
+        with tempfile.TemporaryDirectory() as folder:
+            prepare.CHECKS = Path(folder)
+            prepare.arxiv_titles = lambda entries: {}
+            def look_up(entry, titles):
+                if entry[1] == "breaks":
+                    raise OSError("closed")
+                return ("not asked", "no answer from DBLP; nearest: nothing") if entry[1] == "silent" else ("found", "DBLP")
+            prepare.look_up = look_up
+            try:
+                prepare.reference_checks({"a": ("refs.bib:1", "known"), "b": ("refs.bib:5", "silent"), "c": ("refs.bib:9", "breaks")}, {"a": "main.tex:1", "b": "main.tex:2", "c": "main.tex:3"})
+                said = (Path(folder) / "references.md").read_text()
+            finally:
+                prepare.CHECKS, prepare.look_up, prepare.arxiv_titles = held
+        self.assertIn("1 found with matching authors, 0 differ from a record, 0 not found, 2 not looked up", said)
+        self.assertIn("- not looked up: `b` (refs.bib:5) no answer from DBLP; nearest: nothing", said)
+        self.assertIn("- not looked up: `c` (refs.bib:9) closed", said)
+
+    def test_a_work_no_service_knows_is_an_area_of_its_own(self):
+        held = prepare.ROOT, prepare.CHECKS
+        with tempfile.TemporaryDirectory() as folder:
+            prepare.ROOT, prepare.CHECKS = Path(folder), Path(folder) / "checks"
+            prepare.CHECKS.mkdir()
+            try:
+                def rows(unknown):
+                    (prepare.CHECKS / "references.md").write_text("40 cited entries\n\n- differs: `a` (refs.bib:1) authors\n" + "".join(f"- {'not found' if n % 2 else 'not looked up'}: `k{n}` (refs.bib:{n}) nearest: nothing\n" for n in range(unknown)))
+                    prepare.areas([], [], {f"k{n}": () for n in range(40)}, {"pages": 1})
+                    return [line for line in (Path(folder) / "areas.md").read_text().split("\n") if "Is there such a work" in line]
+                self.assertEqual(rows(0), [])
+                self.assertEqual(rows(1), ["| Is there such a work: `k0` | checks/references.md |  |  |"])
+                self.assertEqual(len(rows(4)), 2)
+                self.assertEqual(len(rows(40)), 10)
+            finally:
+                prepare.ROOT, prepare.CHECKS = held
+
     def test_an_entry_under_the_right_title_with_a_wrong_author_is_said(self):
         titles = {"2501.04227": ("Agent Laboratory: Using LLM Agents as Research Assistants", ["Schmidgall", "Su", "Wang"])}
         entry = lambda author: ("k", "@article{k, title={{Agent Laboratory: Using LLM Agents as Research Assistants}}, author={%s and Yusheng Su and Ze Wang and others}, journal={arXiv preprint arXiv:2501.04227}}" % author, "refs.bib:1")
