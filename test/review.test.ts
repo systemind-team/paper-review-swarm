@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { applied, clash, together, unified, type Edit } from "../src/edits.ts";
 import { deliveryProblem, parsePaperFindings } from "../src/findings.ts";
 import { paperGoal, prepareCommand } from "../src/goal.ts";
 import { seatsOf } from "../src/local.ts";
@@ -56,4 +57,50 @@ test("the local script writes a folder a run can start in", () => {
   assert.match(said, /--agent codex \\\n\s+--agent claude-code/);
   for (const name of ["TASK.md", "inputs/my paper.tex", "kit/tools/prepare.py", "kit/tools/assemble.py", ".review/check.mjs", ".review/findings.mts"]) assert.ok(existsSync(join(out, name)), name);
   assert.match(readFileSync(join(out, "TASK.md"), "utf8"), /prepare\.py --inputs/);
+});
+
+test("any choice of edits gives the same file as applying its diff with git", () => {
+  let seed = 7;
+  const random = (most: number) => { seed = (seed * 48271) % 2147483647; return seed % most; };
+  const at = mkdtempSync(join(tmpdir(), "prs-"));
+  execFileSync("git", ["init", "-q"], { cwd: at });
+  for (let round = 0; round < 60; round += 1) {
+    const count = 1 + random(24);
+    const lines = Array.from({ length: count }, (_, index) => `line ${index + 1}`);
+    const before = lines.join("\n") + (random(3) ? "\n" : "");
+    const edits: Edit[] = Array.from({ length: 1 + random(5) }, (_, index) => {
+      const line = 1 + random(count);
+      const old = lines.slice(line - 1, line - 1 + random(3));
+      const next = Array.from({ length: random(3) }, (_, extra) => `new ${index}.${extra}`);
+      return { file: "a b.tex", line, old, new: old.length + next.length ? next : ["new"] };
+    });
+    const after = applied({ "a b.tex": before }, edits)["a b.tex"]!;
+    writeFileSync(join(at, "a b.tex"), before);
+    writeFileSync(join(at, "p.patch"), unified({ "a b.tex": before }, edits));
+    execFileSync("git", ["apply", "p.patch"], { cwd: at });
+    // Taking every line out leaves nothing, with or without a last newline.
+    assert.equal(readFileSync(join(at, "a b.tex"), "utf8").trimEnd(), after.trimEnd(), `round ${round}: ${JSON.stringify(edits)}`);
+  }
+});
+
+test("edits that touch one line are not made together, and an edit of other words than the file's is not made", () => {
+  const edit = (line: number, old: string[]): Edit => ({ file: "a.tex", line, old, new: ["x"] });
+  assert.ok(clash(edit(1, ["a", "b"]), edit(2, ["b"])));
+  assert.ok(!clash(edit(1, ["a"]), edit(2, ["b"])));
+  assert.equal(together([edit(1, ["a", "b"]), edit(2, ["b"]), edit(3, ["c"])]).length, 2);
+  assert.deepEqual(applied({ "a.tex": "a\nb\n" }, [edit(1, ["other"])]), {});
+});
+
+test("a finding's edits stay inside the paper, or it has none", () => {
+  const read = (edits: unknown) => { const parsed = parsePaperFindings(JSON.stringify({ version: 1, findings: [{ ...good, edits }] })); assert.ok(parsed.ok); return parsed.review.findings[0]!.edits; };
+  const edit = { file: "paper/s/a.tex", line: 2, old: ["a"], new: ["b"] };
+  assert.deepEqual(read([edit]), [{ ...edit, file: "s/a.tex" }]);
+  for (const wrong of [{ file: "paper/../x" }, { file: "/etc/x.tex" }, { file: "paper/s/../../x.tex" }, { file: "paper/.github/workflows/a.md" }, { file: "paper/Makefile" }, { line: 0 }, { new: ["a\nb"] }, { old: [], new: [] }, { new: "b" }]) assert.deepEqual(read([edit, { ...edit, ...wrong }]), [], JSON.stringify(wrong));
+  assert.deepEqual(read(undefined), []);
+});
+
+test("a goal with a venue asks for that venue's own criteria", () => {
+  const goal = (venue: string | null) => paperGoal({ source: { kind: "files", name: "a.zip" }, venue });
+  assert.match(goal("ICLR 2027"), /## Review it for ICLR 2027/);
+  assert.doesNotMatch(goal(null), /venue\.md/);
 });

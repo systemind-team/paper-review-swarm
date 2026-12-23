@@ -6,9 +6,9 @@ A swarm of agents reads your paper before a reviewer does, and proves each thing
 
 Give it an arXiv id, a GitHub repository, or your files (LaTeX, an Overleaf download, a PDF). You get:
 
-- **Fix before you submit**: at most ten things, worst first, each with its place, its evidence and what to change.
-- **What a reviewer may object to**: at most five, kept apart, because they are judgments.
-- **`fixes.patch`**: the small corrections (spelling, grammar, bibliography fields), applied with one command.
+- **Fix before you submit**: the worst first, each with its place, its evidence and, where words or a number settle it, the change itself.
+- **What a reviewer may object to**: at most five, kept apart, because they are judgments. Name a venue, and they follow its own author guide and reviewer guide.
+- **The changes**, to make one by one, some, or all at once: on the web by ticking them, on your machine with [`tools/apply.py`](tools/apply.py). The small corrections (spelling, grammar, bibliography fields) are also in `fixes.patch`.
 - **What was read**: every section, figure and table, with who read it.
 
 It gives no score and does not predict whether a paper is accepted.

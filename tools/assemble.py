@@ -5,9 +5,10 @@
     python3 kit/tools/assemble.py --final    # also exit 1 while something is wrong or unread
 
 It reads findings/*.json and objections/*.json (one file each, written by whoever proved it), areas.md,
-suspects.md and the `fixes` branch of paper/. It writes deliverables/findings.json, report.md and fixes.patch.
+suspects.md and the `fixes` branch of paper/. It writes deliverables/findings.json, report.md, source.json (the
+files the proposed edits touch, as given) and fixes.patch.
 """
-import json, re, subprocess, sys
+import hashlib, json, re, shutil, subprocess, sys, tempfile
 from pathlib import Path
 
 ROOT = Path.cwd()
@@ -15,7 +16,7 @@ OUT = ROOT / "deliverables"
 SEVERITIES = ["critical", "high", "medium", "low"]
 KINDS = ["error", "suggestion"]
 CATEGORIES = ["writing", "ai-writing", "layout", "figure", "reference", "submission", "numbers", "code", "rerun", "theory", "citation", "novelty", "design", "integrity"]
-MOST_SUGGESTIONS, MOST_OBJECTIONS, MOST_FIRST = 10, 5, 10
+MOST_SUGGESTIONS, MOST_OBJECTIONS, MOST_FIRST, MOST_EDITS = 10, 5, 10, 20
 SUSPECT = re.compile(r"\b(SUSPECT|PROVED|DISMISSED)\s+([A-Za-z]+(?:-[A-Za-z]+)*-\d{1,3}-\d{1,4})\b")
 
 
@@ -33,11 +34,97 @@ def as_given(name):
     if not isinstance(name, str) or not name.startswith("paper/") or ".." in name.split("/"):
         return None
     code, body = git("show", f"given:{name[6:]}")
-    return body.split("\n") if code == 0 else None
+    # Lines end one way here, whichever way the file ends them: LaTeX reads both.
+    return body.replace("\r\n", "\n").split("\n") if code == 0 else None
 
 
 def squeeze(value):
     return re.sub(r"\s+", "", value)
+
+
+def edit_problems(item):
+    """What is wrong with a finding's edits. Lines quoted with other spacing than the source's are set to the source's."""
+    edits = item.setdefault("edits", [])
+    if not isinstance(edits, list) or len(edits) > MOST_EDITS:
+        return [f"edits is a list of at most {MOST_EDITS}"]
+    wrong = []
+    for edit in edits:
+        said = isinstance(edit, dict) and isinstance(edit.get("line"), int) and all(isinstance(edit.get(side), list) and len(edit[side]) <= 200 and all(isinstance(line, str) and "\n" not in line and "\r" not in line for line in edit[side]) for side in ("old", "new"))
+        lines = as_given(edit.get("file")) if said else None
+        if lines is None:
+            wrong.append('an edit is {"file": "paper/…", "line": n, "old": [lines as given], "new": [lines]}, of a file of the paper as given')
+            continue
+        start, old = edit["line"], edit["old"]
+        there = lines[start - 1:start - 1 + len(old)] if start >= 1 else []
+        if start < 1 or start > len(lines) or [squeeze(line) for line in there] != [squeeze(line) for line in old]:
+            wrong.append(f"an edit's old lines are not what {edit['file']} says at line {start}: copy them whole")
+        elif any("\ufffd" in line for line in lines):
+            wrong.append(f"{edit['file']} is not UTF-8, so it takes no edits: say the change in fix")
+        elif not re.search(r"(?i)\.(tex|bib|bbl|sty|cls|bst|tikz|md|txt|typ)$", edit["file"]) or "/." in edit["file"]:
+            wrong.append(f"{edit['file']} is not the paper's text: only that is edited")
+        elif there == edit["new"]:
+            wrong.append("an edit changes nothing")
+        edit["old"] = there
+    return wrong
+
+
+def clash(one, other):
+    """Two edits that cannot both be made (`clash` in src/edits.ts)."""
+    if one["file"] != other["file"]:
+        return False
+    a, b = (one["line"], len(one["old"])), (other["line"], len(other["old"]))
+    if not a[1] and not b[1]:
+        return a[0] == b[0]
+    if not a[1]:
+        return b[0] < a[0] < b[0] + b[1]
+    if not b[1]:
+        return a[0] < b[0] < a[0] + a[1]
+    return a[0] < b[0] + b[1] and b[0] < a[0] + a[1]
+
+
+def corrections():
+    """The `fixes` branch as edits, so the page offers the small corrections beside the findings' own changes."""
+    edits, name, edit = [], None, None
+    _, diff = git("-c", "core.quotePath=false", "diff", "-U0", "--no-color", "--no-ext-diff", "--no-renames", "given", "fixes")
+    for line in diff.split("\n"):
+        cut = re.match(r"@@ -(\d+)(?:,(\d+))? \+\d+(?:,\d+)? @@", line)
+        if line.startswith("diff --git"):
+            name, edit = None, None
+        elif edit is None and line.startswith("--- "):
+            name = line[6:].rstrip("\t") if line.startswith("--- a/") else None
+        elif cut and name:
+            edit = {"file": f"paper/{name}", "line": int(cut[1]) + (1 if cut[2] == "0" else 0), "old": [], "new": []}
+            edits.append(edit)
+        elif edit and line[:1] in "-+" and line:
+            edit["old" if line[0] == "-" else "new"].append(line[1:].rstrip("\r"))
+    return edits
+
+
+def compiles(edits, main):
+    """Whether the paper still compiles with every edit made. True where that cannot be told here."""
+    tool, build = ROOT / "tools" / "tectonic", ROOT / "checks" / "build.md"
+    tool = tool if tool.exists() else shutil.which("tectonic")
+    if not edits or not main or not tool or not build.exists() or not re.match(r"Compiles here \([^)]*\): yes", build.read_text(encoding="utf-8")):
+        return True
+    seen = ROOT / "checks" / "edited.json"
+    key = hashlib.sha256(json.dumps(edits, sort_keys=True).encode()).hexdigest()
+    if seen.exists() and json.loads(seen.read_text()).get("key") == key:
+        return json.loads(seen.read_text())["ok"]
+    with tempfile.TemporaryDirectory() as folder:
+        copy = Path(folder) / "paper"
+        shutil.copytree(ROOT / "paper", copy, ignore=shutil.ignore_patterns(".git"), symlinks=True)
+        for name in {edit["file"] for edit in edits}:
+            lines = as_given(name)
+            for edit in sorted((each for each in edits if each["file"] == name), key=lambda each: (each["line"], len(each["old"])), reverse=True):
+                lines[edit["line"] - 1:edit["line"] - 1 + len(edit["old"])] = edit["new"]
+            (copy / name[6:]).write_text("\n".join(lines), encoding="utf-8")
+        source = copy / main[6:]
+        try:
+            ok = subprocess.run([str(tool), "-X", "compile", "--untrusted", "--outdir", folder, str(source)], cwd=source.parent, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=420).returncode == 0
+        except subprocess.TimeoutExpired:
+            return True
+    seen.write_text(json.dumps({"key": key, "ok": ok}))
+    return ok
 
 
 def problems(item, pages):
@@ -86,7 +173,7 @@ def problems(item, pages):
         held = ROOT / "pages" / f"p-{page:02d}.txt"
         if held.exists() and squeeze("".join(quote)).lower() not in squeeze(held.read_text(encoding="utf-8", errors="replace")).lower():
             wrong.append(f"quote is not in the text of page {page} (pages/{held.name}); copy it from there")
-    return wrong
+    return wrong + edit_problems(item)
 
 
 def held(folder):
@@ -138,7 +225,7 @@ def main():
         if item is None or not all(text(item.get(name), 1000) for name in ("objection", "why", "answer", "where")) or not isinstance(item.get("agreed_by"), list) or len(set(map(str, item["agreed_by"]))) < 2:
             wrong.append(f"{path.relative_to(ROOT)}: an objection has objection, why, answer, where and agreed_by with two seats")
         else:
-            objections.append(item)
+            objections.append({**item, **{name: item[name] if text(item.get(name), 1000) else None for name in ("criterion", "advice")}})
     if len(objections) > MOST_OBJECTIONS:
         wrong.append(f"{len(objections)} objections: keep {MOST_OBJECTIONS}")
     settled = {}
@@ -151,8 +238,19 @@ def main():
     unread = [area["area"] for area in areas if not area["readers"]]
     diff = patch(wrong)
     counts = {"suspected": max(len(settled), len(findings)), "dismissed": sum(1 for word in settled.values() if word == "DISMISSED")}
+    proposed = [(item["id"], edit) for item in findings for edit in item["edits"]]
+    for index, (one, edit) in enumerate(proposed):
+        for other, against in proposed[:index]:
+            if clash(edit, against):
+                wrong.append(f"{one} ({edit['file']}:{edit['line']}) and {other} edit the same lines: give the change to one of them")
+    # Where a finding rewrites a line, the finding's own edit stands and the small correction of that line is left out.
+    small = [edit for edit in (corrections() if diff else []) if not any(clash(edit, against) for _, against in proposed)]
+    every = [edit for _, edit in proposed] + small
+    if "--final" in sys.argv and not wrong and not compiles(every, about.get("main")):
+        wrong.append("the paper no longer compiles with every edit made: correct the edit that breaks it (checks/build.md says it compiled before)")
     OUT.mkdir(exist_ok=True)
-    delivery = {"version": 1, "paper": {name: about.get(name) for name in ("source", "main", "sha256", "pages", "venue", "code", "pdf_given")}, **counts, "corrected_lines": words(diff), "findings": findings, "objections": objections[:MOST_OBJECTIONS], "areas": areas}
+    (OUT / "source.json").write_text(json.dumps({name: "\n".join(as_given(name)) for name in sorted({edit["file"] for edit in every})}, ensure_ascii=False), encoding="utf-8")
+    delivery = {"version": 1, "paper": {name: about.get(name) for name in ("source", "main", "sha256", "pages", "venue", "code", "pdf_given", "commit")}, **counts, "corrected_lines": words(diff), "corrections": small, "findings": findings, "objections": objections[:MOST_OBJECTIONS], "areas": areas}
     (OUT / "findings.json").write_text(json.dumps(delivery, ensure_ascii=False, indent=1), encoding="utf-8")
     if diff:
         (OUT / "fixes.patch").write_text(diff, encoding="utf-8")
@@ -184,7 +282,7 @@ def report(delivery, patched):
     if delivery["objections"]:
         lines += ["## What a reviewer may object to", "", "Judgments, not findings.", ""]
         for item in delivery["objections"]:
-            lines += [f"- **{item['objection']}** ({item['where']}) {item['why']} *Your best answer:* {item['answer']}"]
+            lines += [f"- **{item['objection']}** ({item['where']}) {item['why']} *Your best answer:* {item['answer']}" + (f" *Before you submit:* {item['advice']}" if item["advice"] else "")]
         lines += [""]
     if rest:
         lines += ["## The rest", ""] + [f"- {item['id']} · {'suggestion' if item['kind'] == 'suggestion' else item['severity']} · {item['title']} ({place(item)}). {item['fix']}" for item in rest] + [""]

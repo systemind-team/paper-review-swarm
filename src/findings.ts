@@ -1,3 +1,5 @@
+import { fits, type Edit, type Sources } from "./edits.ts";
+
 /**
  * What a paper review hands in: `findings.json`, built by `tools/assemble.py` from what agents
  * wrote about a paper nobody here controls. Nothing in it is trusted: every field is checked for
@@ -23,17 +25,24 @@ export type PaperFinding = {
   consequence: string | null;
   fix: string;
   proof: { how: string; output: string };
+  /** The change itself, ready to make; empty where it takes the authors' own work. */
+  edits: Edit[];
   foundBy: string | null;
   provedBy: string | null;
 };
-export type Objection = { objection: string; why: string; where: string; answer: string };
+/** `criterion`: what the venue asks its reviewers to judge that this falls under. `advice`: what to do about it before submitting. */
+export type Objection = { objection: string; why: string; where: string; answer: string; criterion: string | null; advice: string | null };
 export type PaperReview = {
   source: string;
   pages: number | null;
   venue: string | null;
   suspected: number | null;
   dismissed: number | null;
+  /** The commit that was read, where the paper came from a repository. */
+  commit: string | null;
   correctedLines: number;
+  /** The small corrections, offered together. */
+  corrections: Edit[];
   findings: PaperFinding[];
   objections: Objection[];
   areas: Array<{ area: string; readers: string }>;
@@ -48,6 +57,32 @@ const cut = (value: string, limit: number): string => [...value].slice(0, limit)
 const block = (value: unknown, limit: number): string | null => (typeof value === "string" ? cut(value.replace(/\r\n?/g, "\n").replace(/[^\P{Cc}\n\t]|[\u2028\u2029\u202a-\u202e\u2066-\u2069]/gu, ""), limit).trimEnd() || null : null);
 const line = (value: unknown, limit: number): string | null => (typeof value === "string" ? cut(value.replace(/[\p{Cc}\u2028\u2029]/gu, " ").replace(/[\u202a-\u202e\u2066-\u2069]/g, "").replace(/\s+/g, " ").trim(), limit) || null : null);
 const count = (value: unknown): number | null => (typeof value === "number" && Number.isSafeInteger(value) && value >= 0 && value <= 1_000_000 ? value : null);
+
+/** What an edit may touch: the paper's own text. Never a build file, a script or a hidden folder, since the edits may become a pull request. */
+const TEXT_FILE = /^paper\/[^\p{Cc}\\]+\.(?:tex|bib|bbl|sty|cls|bst|tikz|md|txt|typ)$/iu;
+/** Edits as agents wrote them: of a file inside the paper, each line one line and free of control characters. All or none. */
+function edits(value: unknown): Edit[] {
+  if (!Array.isArray(value) || value.length > 2000) return [];
+  const lines = (side: unknown): string[] | null => (Array.isArray(side) && side.length <= 400 && side.every((item) => typeof item === "string" && item.length <= 20_000 && !/[\n\r\0]/.test(item)) ? (side as string[]) : null);
+  const read = value.map((item): Edit | null => {
+    if (!record(item) || typeof item.file !== "string" || item.file.length > 300 || !TEXT_FILE.test(item.file) || item.file.split("/").some((part) => !part || part.startsWith(".")) || !count(item.line)) return null;
+    const [old, next] = [lines(item.old), lines(item.new)];
+    return old && next && old.length + next.length ? { file: item.file.slice("paper/".length), line: item.line as number, old, new: next } : null;
+  });
+  return read.every((item): item is Edit => item !== null) ? read : [];
+}
+
+/** The files the edits touch, as given, by their path in the paper. A file that is not text is left out, and its edits then do not fit. */
+export function parseSources(text: string | null): Sources {
+  try {
+    const value: unknown = JSON.parse(text ?? "{}");
+    return record(value) ? Object.fromEntries(Object.entries(value).flatMap(([name, held]) => (name.startsWith("paper/") && typeof held === "string" ? [[name.slice("paper/".length), held]] : []))) : {};
+  } catch {
+    return {};
+  }
+}
+/** Whether a finding's change can be made here: it has edits, and each is of the source as given. */
+export const ready = (list: readonly Edit[], sources: Sources): boolean => list.length > 0 && list.every((edit) => fits(edit, sources[edit.file]));
 
 function finding(value: unknown): PaperFinding | null {
   if (!record(value) || typeof value.id !== "string" || !/^F-\d{2,3}$/.test(value.id) || !record(value.proof)) return null;
@@ -72,6 +107,7 @@ function finding(value: unknown): PaperFinding | null {
     consequence: line(value.consequence, 240),
     fix,
     proof: { how, output },
+    edits: edits(value.edits),
     foundBy: line(value.found_by, 40),
     provedBy: line(value.proved_by, 40),
   };
@@ -100,12 +136,14 @@ export function parsePaperFindings(text: string): Parsed {
       venue: line(paper.venue, 80),
       suspected: count(value.suspected),
       dismissed: count(value.dismissed),
+      commit: typeof paper.commit === "string" && /^[0-9a-f]{40}$/.test(paper.commit) ? paper.commit : null,
       correctedLines: count(value.corrected_lines) ?? 0,
+      corrections: edits(value.corrections),
       findings,
       objections: (Array.isArray(value.objections) ? value.objections : []).slice(0, MOST.objections).flatMap((item) => {
         if (!record(item)) return [];
         const [objection, why, where, answer] = [line(item.objection, 1000), line(item.why, 1000), line(item.where, 200), line(item.answer, 1000)];
-        return objection && why && where && answer ? [{ objection, why, where, answer }] : [];
+        return objection && why && where && answer ? [{ objection, why, where, answer, criterion: line(item.criterion, 300), advice: line(item.advice, 1000) }] : [];
       }),
       areas: (Array.isArray(value.areas) ? value.areas : []).slice(0, MOST.areas).flatMap((item) => (record(item) && line(item.area, 200) ? [{ area: line(item.area, 200)!, readers: line(item.readers, 200) ?? "" }] : [])),
       unread: value.findings.length - findings.length,

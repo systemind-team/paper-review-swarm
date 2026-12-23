@@ -52,4 +52,14 @@ To keep the Room on sharednet.ai instead, run `sharednet login` once and skip th
 
 ## 3. Read the result
 
-`deliverables/report.md` first, then `findings.json` and `fixes.patch`. `suspects.md` says why each dismissed suspect was dismissed.
+`deliverables/report.md` first, then `findings.json` and `fixes.patch`. To make the changes in your own copy of the source, all of them or only some:
+
+```bash
+python3 kit/tools/apply.py deliverables/ path/to/your/paper/
+```
+
+```bash
+python3 kit/tools/apply.py deliverables/ path/to/your/paper/ F-01 small
+```
+
+`suspects.md` says why each dismissed suspect was dismissed.

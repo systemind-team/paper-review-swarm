@@ -121,6 +121,41 @@ class Assemble(InFolder):
             self.assertIn(words, said)
             self.assertEqual(json.loads((self.root / "deliverables" / "findings.json").read_text())["findings"], [])
 
+    def test_edits_are_delivered_with_the_files_they_touch(self):
+        edit = {"file": "paper/main.tex", "line": 3, "old": [r"\begin{abstract}We  gain 3.1 points.\end{abstract}"], "new": [r"\begin{abstract}We gain 1.3 points.\end{abstract}"]}
+        code, said = self.run_it("--final", edits=[edit])
+        self.assertEqual(code, 0, said)
+        held = json.loads((self.root / "deliverables" / "findings.json").read_text())
+        self.assertEqual(held["findings"][0]["edits"][0]["old"], [TEX.split("\n")[2]])
+        self.assertEqual([(each["line"], each["new"][0][:30]) for each in held["corrections"]], [(4, TEX.split("\n")[3][:30])])
+        self.assertEqual(json.loads((self.root / "deliverables" / "source.json").read_text()), {"paper/main.tex": TEX})
+        # A finding's own edit of a line stands, and the small correction of that line is left out.
+        self.run_it(edits=[{**edit, "line": 4, "old": [TEX.split("\n")[3]]}])
+        self.assertEqual(json.loads((self.root / "deliverables" / "findings.json").read_text())["corrections"], [])
+
+    def test_the_changes_are_made_in_the_authors_own_copy(self):
+        edit = {"file": "paper/main.tex", "line": 3, "old": [TEX.split("\n")[2]], "new": ["% gone"]}
+        self.run_it("--final", edits=[edit])
+        mine = self.root / "mine"
+        mine.mkdir()
+        apply = lambda *names: subprocess.run([sys.executable, str(TOOLS / "apply.py"), "deliverables", "mine", *names], cwd=self.root, capture_output=True, text=True)
+        (mine / "main.tex").write_bytes(TEX.replace("\n", "\r\n").encode())
+        self.assertEqual(apply("F-01").returncode, 0)
+        self.assertEqual((mine / "main.tex").read_bytes().decode(), TEX.replace(TEX.split("\n")[2], "% gone").replace("\n", "\r\n"))
+        # A copy that changed since the review is left alone.
+        self.assertEqual(apply("F-01").returncode, 1)
+        self.assertEqual(apply("small").returncode, 0)
+        self.assertIn("We use Adam", (mine / "main.tex").read_text())
+        self.assertIn("No change for F-09", apply("F-09").stderr)
+
+    def test_an_edit_that_cannot_be_made_is_said(self):
+        good = {"file": "paper/main.tex", "line": 2, "old": [r"\begin{document}"], "new": ["x"]}
+        for wrong, words in (({"old": ["other"]}, "are not what"), ({"file": "paper/none.tex"}, "of a file of the paper"), ({"new": ["a\nb"]}, "of a file of the paper"), ({"new": good["old"]}, "changes nothing")):
+            code, said = self.run_it("--final", edits=[{**good, **wrong}])
+            self.assertEqual(code, 1)
+            self.assertIn(words, said)
+        self.assertIn("edit the same lines", self.run_it(edits=[good, {**good, "new": ["y"]}])[1])
+
     def test_open_suspects_and_unread_areas_hold_the_end(self):
         with (self.root / "suspects.md").open("a") as ledger:
             ledger.write("SUSPECT codex-2-1 x — y\n")

@@ -149,6 +149,12 @@ def from_inputs():
             (PAPER / name).write_bytes(data)
 
 
+def head():
+    """The commit of the paper's repository that is read, where it came from one."""
+    code, said = run("git", "-C", ROOT / "repo", "rev-parse", "HEAD") if (ROOT / "repo" / ".git").exists() else (1, "")
+    return said.strip() if code == 0 and re.fullmatch(r"[0-9a-f]{40}", said.strip()) else None
+
+
 def flatten_single_folder():
     """An archive of one folder is that folder."""
     held = [path for path in PAPER.iterdir()] if PAPER.exists() else []
@@ -537,7 +543,9 @@ def prepare(options):
         from_github(options.github, options.ref)
     else:
         from_inputs()
-    flatten_single_folder()
+    if not options.github:
+        # A repository keeps its own paths: a pull request is made against them.
+        flatten_single_folder()
     if options.code:
         try:
             clone(options.code, ROOT / "code")
@@ -592,7 +600,7 @@ def prepare(options):
     if not PDF.exists():
         notes.append("There is no PDF: nobody reports how a page looks." if main else "There is no paper here: no LaTeX file with a \\documentclass and no PDF that is plainly the paper. Look once by hand; if there is none, say so in the Room and hand in no findings.")
     total = areas(files, floats, entries, about)
-    about = {"source": f"arXiv:{options.arxiv}" if options.arxiv else f"https://github.com/{options.github}" if options.github else "attached", "main": main.relative_to(ROOT).as_posix() if main else None, "sha256": hashlib.sha256(PDF.read_bytes()).hexdigest() if PDF.exists() else None, "pages": about.get("pages"), "venue": options.venue, "code": options.code, "pdf_given": given}
+    about = {"source": f"arXiv:{options.arxiv}" if options.arxiv else f"https://github.com/{options.github}" if options.github else "attached", "main": main.relative_to(ROOT).as_posix() if main else None, "sha256": hashlib.sha256(PDF.read_bytes()).hexdigest() if PDF.exists() else None, "pages": about.get("pages"), "venue": options.venue, "code": options.code, "pdf_given": given, "commit": head()}
     (CHECKS / "paper.json").write_text(json.dumps(about, indent=1))
     first = lambda name: read(CHECKS / name).split("\n", 1)[0] if (CHECKS / name).exists() else "did not run."
     lines = ["# Ready", "", f"- Source: {about['source']}, main file {about['main'] or 'none'}. {'There is no paper.pdf' if not PDF.exists() else 'The page truth is paper.pdf, the PDF the authors gave' if given else 'The page truth is paper.pdf, compiled here, since the authors gave none: its page count may differ from theirs, so nobody reports a page limit from it'}.",
