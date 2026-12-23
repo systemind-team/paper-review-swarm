@@ -547,6 +547,11 @@ def prepare(options):
     given = PDF.exists()
     if PAPER.exists() and not given:
         near = [path for path in ([main.with_suffix(".pdf")] if main else []) + [PAPER / "paper-as-given.pdf"] if path.is_file()]
+        if not near and not main:
+            # No LaTeX here: the PDF that is named like a paper, or the only one there is.
+            held = sorted(PAPER.rglob("*.pdf"))
+            named = [path for path in held if re.search(r"(?i)paper|main|draft|manuscript|preprint", path.stem)]
+            near = named[:1] or (held if len(held) == 1 else [])
         if near:
             shutil.copy(near[0], PDF)
             given = True
@@ -580,12 +585,12 @@ def prepare(options):
     if not main and PDF.exists():
         notes.append("There is no LaTeX source: findings quote the PDF's text by page, and there is no patch.")
     if not PDF.exists():
-        notes.append("There is no PDF: nobody reports how a page looks.")
+        notes.append("There is no PDF: nobody reports how a page looks." if main else "There is no paper here: no LaTeX file with a \\documentclass and no PDF that is plainly the paper. Look once by hand; if there is none, say so in the Room and hand in no findings.")
     total = areas(files, floats, entries, about)
     about = {"source": f"arXiv:{options.arxiv}" if options.arxiv else f"https://github.com/{options.github}" if options.github else "attached", "main": main.relative_to(ROOT).as_posix() if main else None, "sha256": hashlib.sha256(PDF.read_bytes()).hexdigest() if PDF.exists() else None, "pages": about.get("pages"), "venue": options.venue, "code": options.code, "pdf_given": given}
     (CHECKS / "paper.json").write_text(json.dumps(about, indent=1))
     first = lambda name: read(CHECKS / name).split("\n", 1)[0] if (CHECKS / name).exists() else "did not run."
-    lines = ["# Ready", "", f"- Source: {about['source']}, main file {about['main'] or 'none'}. The page truth is paper.pdf, {'the PDF the authors gave' if given else 'compiled here, since the authors gave none: its page count may differ from theirs, so nobody reports a page limit from it'}.",
+    lines = ["# Ready", "", f"- Source: {about['source']}, main file {about['main'] or 'none'}. {'There is no paper.pdf' if not PDF.exists() else 'The page truth is paper.pdf, the PDF the authors gave' if given else 'The page truth is paper.pdf, compiled here, since the authors gave none: its page count may differ from theirs, so nobody reports a page limit from it'}.",
              f"- checks/build.md: {first('build.md')}", f"- checks/source.md: {first('source.md')}", f"- checks/references.md: {first('references.md')}", f"- checks/pdf.md: {first('pdf.md')}", f"- areas.md: {total} areas, all open.", *[f"- {note}" for note in notes], "", f"Took {time.time() - started:.0f} s."]
     (CHECKS / "summary.tmp").write_text("\n".join(lines) + "\n", encoding="utf-8")
     (CHECKS / "summary.tmp").replace(DONE)
