@@ -354,7 +354,7 @@ def polite(url, tries=3):
 
 
 def arxiv_titles(entries):
-    """arXiv's title for every arXiv id the entries name, asked in one question a hundred, as arXiv asks."""
+    """arXiv's title and first authors' families for every arXiv id the entries name, asked in one question a hundred, as arXiv asks."""
     ids = sorted({match[1] for _, text in entries if (match := CITED_ARXIV.search(text))})
     titles = {}
     for start in range(0, len(ids), 100):
@@ -362,8 +362,10 @@ def arxiv_titles(entries):
             page = polite(f"https://export.arxiv.org/api/query?max_results=100&id_list={','.join(ids[start:start + 100])}").decode("utf-8", "replace")
         except Exception:
             continue
-        for match in re.finditer(r"<entry>.*?<id>[^<]*/abs/(\d{4}\.\d{4,5})[^<]*</id>.*?<title>(.*?)</title>", page, re.S):
-            titles[match[1]] = re.sub(r"\s+", " ", match[2]).strip()
+        for entry in re.findall(r"<entry>(.*?)</entry>", page, re.S):
+            named, title = re.search(r"/abs/(\d{4}\.\d{4,5})", entry), re.search(r"<title>(.*?)</title>", entry, re.S)
+            if named and title:
+                titles[named[1]] = (re.sub(r"\s+", " ", title[1]).strip(), [name.split()[-1] for name in re.findall(r"<name>\s*([^<]+?)\s*</name>", entry)][:3])
     return titles
 
 
@@ -381,8 +383,11 @@ def look_up(entry, titles):
         return len(title) > 8 and (title in whole or (field is not None and difflib.SequenceMatcher(None, title, wanted).ratio() > 0.9))
 
     if arxiv and arxiv[1] in titles:
-        title = titles[arxiv[1]]
-        return ("found", f"arXiv {arxiv[1]}") if same(title) else ("differs", f"arXiv {arxiv[1]} is “{title[:140]}”")
+        title, authors = titles[arxiv[1]]
+        if not same(title):
+            return "differs", f"arXiv {arxiv[1]} is “{title[:140]}”"
+        strange = [family for family in authors if norm(family) not in whole]
+        return ("differs", f"arXiv {arxiv[1]} is by {', '.join(authors)} and more: the entry does not name {', '.join(strange)}") if strange else ("found", f"arXiv {arxiv[1]}")
     query = urllib.parse.quote((re.sub(r"[{}\\]", "", field[1]) if field else re.sub(r"\\[A-Za-z]+|[{}~]", " ", text)).replace("\n", " ")[:300])
     services = (("DBLP", f"https://dblp.org/search/publ/api?q={query}&format=json&h=3"), ("Crossref", f"https://api.crossref.org/works?query.bibliographic={query}&rows=3&select=title,author,issued,container-title,DOI"))
     silent, other = [f"arXiv {arxiv[1]}"] if arxiv else [], None

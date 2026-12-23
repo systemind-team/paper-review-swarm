@@ -74,6 +74,16 @@ class Source(InFolder):
         self.assertEqual(len(floats), 2)
 
 
+class References(unittest.TestCase):
+    def test_an_entry_under_the_right_title_with_a_wrong_author_is_said(self):
+        titles = {"2501.04227": ("Agent Laboratory: Using LLM Agents as Research Assistants", ["Schmidgall", "Su", "Wang"])}
+        entry = lambda author: ("k", "@article{k, title={{Agent Laboratory: Using LLM Agents as Research Assistants}}, author={%s and Yusheng Su and Ze Wang and others}, journal={arXiv preprint arXiv:2501.04227}}" % author, "refs.bib:1")
+        self.assertEqual(prepare.look_up(entry("Samuel Schmidgall"), titles)[0], "found")
+        verdict, detail = prepare.look_up(entry("Daniel Schmidhuber"), titles)
+        self.assertEqual(verdict, "differs")
+        self.assertIn("Schmidgall", detail)
+
+
 class Assemble(InFolder):
     def setUp(self):
         super().setUp()
