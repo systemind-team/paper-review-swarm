@@ -109,24 +109,27 @@ def from_arxiv(name):
 
 
 def clone(slug, into, ref=None):
+    """The repository at a branch, tag or commit. A link to a folder of it, `tree/main/paper`, names both, and the folder is returned."""
     if not SLUG.match(slug):
         raise SystemExit(f"{slug} is not owner/name")
-    if into.exists():
-        # The worker's own clone of a private repository stands on its default branch.
-        if ref and run("git", "-C", into, "checkout", "--quiet", ref, "--")[0]:
-            raise SystemExit(f"{slug} has no {ref}")
-        return
-    code, said = run("git", "clone", "--quiet", *([] if ref else ["--depth", "1"]), f"https://github.com/{slug}", into, seconds=600)
-    if code:
-        raise SystemExit(f"could not clone {slug}: {said[-300:]}")
-    if ref and run("git", "-C", into, "checkout", "--quiet", ref, "--")[0]:
+    if not into.exists():
+        code, said = run("git", "clone", "--quiet", *([] if ref else ["--depth", "1"]), f"https://github.com/{slug}", into, seconds=600)
+        if code:
+            raise SystemExit(f"could not clone {slug}: {said[-300:]}")
+    parts = ref.split("/") if ref else []
+    for most in range(len(parts), 0, -1):
+        if run("git", "-C", into, "checkout", "--quiet", "/".join(parts[:most]), "--")[0] == 0:
+            return "/".join(parts[most:])
+    if parts:
         raise SystemExit(f"{slug} has no {ref}")
+    return ""
 
 
 def from_github(slug, ref):
-    # A private repository is already in repo/: the worker put it there.
-    clone(slug, ROOT / "repo", ref)
+    # A private repository is already in repo/, on its default branch: the worker put it there.
+    folder = clone(slug, ROOT / "repo", ref)
     shutil.copytree(ROOT / "repo", PAPER, ignore=shutil.ignore_patterns(".git"), dirs_exist_ok=True, symlinks=True)
+    return folder
 
 
 def from_inputs():
@@ -145,7 +148,7 @@ def from_inputs():
     for name, data in given.items():
         if data[:5] == b"%PDF-":
             PDF.write_bytes(data)
-        elif name.lower().endswith((".zip", ".tar", ".gz", ".tgz")):
+        elif name.lower().endswith((".zip", ".tar", ".gz", ".tgz")) or data[:4] == b"PK\x03\x04":
             unpack(data, PAPER)
         else:
             PAPER.mkdir(exist_ok=True)
@@ -191,13 +194,15 @@ def tex_tree(main):
     return seen
 
 
-def find_main(named):
+def find_main(named, folder=""):
     if named:
         main = PAPER / named
         if not main.is_file():
             raise SystemExit(f"{named} is not in the source")
         return main
     mains = [path for path in PAPER.rglob("*.tex") if re.search(r"^[^%\n]*\\document(?:class|style)", read(path), re.M) and "\\begin{document}" in read(path)]
+    # Where the link named a folder, the paper is in it.
+    mains = [path for path in mains if PAPER / folder in path.parents] or mains
     # The paper is the main file that reads the most text; a rebuttal, a poster or a template reads less.
     return max(mains, key=lambda path: (sum(len(read(each)) for each in tex_tree(path)), path.name == "main.tex"), default=None)
 
@@ -538,12 +543,12 @@ def areas(files, floats, entries, about):
 
 def prepare(options):
     CHECKS.mkdir(exist_ok=True)
-    notes, started = [], time.time()
+    notes, started, folder = [], time.time(), ""
     if options.arxiv:
         said = from_arxiv(options.arxiv)
         notes += [said] if said else []
     elif options.github:
-        from_github(options.github, options.ref)
+        folder = from_github(options.github, options.ref)
     else:
         from_inputs()
     if not options.github:
@@ -554,11 +559,14 @@ def prepare(options):
             clone(options.code, ROOT / "code")
         except SystemExit as error:
             notes.append(f"The code is not here: {error}.")
-    main = find_main(options.main) if PAPER.exists() else None
+    main = find_main(options.main, folder) if PAPER.exists() else None
     if PAPER.exists():
         identity = ("-c", "user.name=paper-review", "-c", "user.email=paper-review@localhost", "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false")
         # Attributes, ignores and hooks that came with the paper decide nothing here.
-        for command in (("init", "-q", "-b", "given"), ("add", "-A", "-f"), (*identity, "commit", "-q", "--no-verify", "-m", "The paper as given"), ("branch", "fixes")):
+        run("git", "init", "-q", "-b", "given", cwd=PAPER)
+        (PAPER / ".git" / "info").mkdir(exist_ok=True)
+        (PAPER / ".git" / "info" / "attributes").write_text("* !diff !text !eol !filter !ident !working-tree-encoding\n")
+        for command in (("add", "-A", "-f"), (*identity, "commit", "-q", "--no-verify", "-m", "The paper as given"), ("branch", "fixes")):
             run("git", *command, cwd=PAPER)
     given = PDF.exists()
     if PAPER.exists() and not given:

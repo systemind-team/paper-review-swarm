@@ -65,6 +65,13 @@ class Source(InFolder):
         self.assertRegex(prepare.head(), "^[0-9a-f]{40}$")
         with self.assertRaises(SystemExit):
             prepare.from_github("me/paper", "gone")
+        # A link to a folder names the branch and the folder.
+        self.assertEqual(prepare.from_github("me/paper", "ready/v2/drafts/one"), "drafts/one")
+        for name in ("one", "two"):
+            (self.root / "paper" / "drafts" / name).mkdir(parents=True)
+            (self.root / "paper" / "drafts" / name / "main.tex").write_text(TEX * (2 if name == "two" else 1))
+        self.assertEqual(prepare.find_main(None, "drafts/one").parent.name, "one")
+        self.assertEqual(prepare.find_main(None).parent.name, "two")
 
     def test_a_large_file_sent_in_parts_is_put_together(self):
         held = io.BytesIO()
@@ -171,7 +178,64 @@ class Assemble(InFolder):
             code, said = self.run_it("--final", edits=[{**good, **wrong}])
             self.assertEqual(code, 1)
             self.assertIn(words, said)
-        self.assertIn("edit the same lines", self.run_it(edits=[good, {**good, "new": ["y"]}])[1])
+            # What was proved is there though its change is not: the run may end before it is right.
+            held = json.loads((self.root / "deliverables" / "findings.json").read_text())["findings"]
+            self.assertEqual([each["edits"] for each in held], [[]])
+        self.assertIn("change the same words", self.run_it(edits=[good, {**good, "new": ["y"]}])[1])
+
+    def small(self, name, given, fixed):
+        """A second file of the paper as given, with a small correction of it on `fixes`."""
+        paper = self.root / "paper"
+        env = {**os.environ, "GIT_CONFIG_GLOBAL": "/dev/null"}
+        git = lambda *command: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *command], cwd=paper, check=True, capture_output=True, env=env)
+        git("checkout", "-q", "given")
+        (paper / name).write_bytes(given)
+        git("add", "-A"), git("commit", "-qm", "more"), git("checkout", "-qB", "fixes")
+        (paper / name).write_bytes(fixed)
+        git("commit", "-qam", "typo")
+
+    def delivered(self, name="findings.json"):
+        return json.loads((self.root / "deliverables" / name).read_text())
+
+    def test_a_file_that_is_not_utf8_is_never_offered_back(self):
+        self.small("refs.bib", "Gödel teh\n".encode("latin-1"), "Gödel the\n".encode("latin-1"))
+        self.assertEqual(self.run_it("--final")[0], 0)
+        self.assertEqual((self.delivered()["corrections"], self.delivered("source.json")), ([], {}))
+        self.assertTrue((self.root / "deliverables" / "fixes.patch").exists())
+
+    def test_only_the_papers_text_is_offered(self):
+        self.small("requirements.txt", b"a\n", b"b\n")
+        self.assertEqual(self.run_it("--final")[0], 0)
+        self.assertEqual(self.delivered()["corrections"], [])
+
+    def test_a_file_too_large_to_deliver_leaves_its_changes_out(self):
+        self.small("refs.bib", b"teh\n" + b"x" * 1_600_000, b"the\n" + b"x" * 1_600_000)
+        code, said = self.run_it("--final", edits=[{"file": "paper/main.tex", "line": 3, "old": [TEX.split("\n")[2]], "new": ["y"]}])
+        self.assertEqual(code, 0, said)
+        self.assertIn("refs.bib is too large", said)
+        self.assertEqual((self.delivered()["corrections"], list(self.delivered("source.json"))), ([], ["paper/main.tex"]))
+
+    def test_the_empty_piece_after_the_last_line_is_not_a_line(self):
+        count = len(TEX.split("\n"))
+        for old, new, kept in (([r"\end{document}", ""], ["x", ""], ([r"\end{document}"], ["x"])), ([""], ["% end", ""], ([], ["% end"])), ([r"\end{document}", ""], ["x"], ([r"\end{document}"], ["x"]))):
+            code, said = self.run_it("--final", edits=[{"file": "paper/main.tex", "line": count + 1 - len(old), "old": old, "new": new}])
+            self.assertEqual(code, 0, said)
+            edit = self.delivered()["findings"][0]["edits"][0]
+            self.assertEqual((edit["old"], edit["new"]), kept)
+
+    def test_the_end_waits_for_a_paper_that_compiles_with_every_edit_made(self):
+        (self.root / ".tools").mkdir()
+        tool = self.root / ".tools" / "tectonic"
+        # A compiler that takes any paper but one that says "broken".
+        tool.write_text('#!/bin/sh\nfor last; do :; done\n! grep -q broken "$last"\n')
+        tool.chmod(0o755)
+        (self.root / "checks" / "build.md").write_text("Compiles here (Tectonic 0): yes. 0 undefined\n")
+        (self.root / "checks" / "paper.json").write_text(json.dumps({"pages": 4, "source": "attached", "main": "paper/main.tex"}))
+        edit = {"file": "paper/main.tex", "line": 2, "old": [r"\begin{document}"]}
+        code, said = self.run_it("--final", edits=[{**edit, "new": ["broken"]}])
+        self.assertEqual(code, 1)
+        self.assertIn("no longer compiles", said)
+        self.assertEqual(self.run_it("--final", edits=[{**edit, "new": [r"\begin{document} "]}])[0], 0)
 
     def test_open_suspects_and_unread_areas_hold_the_end(self):
         with (self.root / "suspects.md").open("a") as ledger:

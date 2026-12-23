@@ -59,7 +59,9 @@ const line = (value: unknown, limit: number): string | null => (typeof value ===
 const count = (value: unknown): number | null => (typeof value === "number" && Number.isSafeInteger(value) && value >= 0 && value <= 1_000_000 ? value : null);
 
 /** What an edit may touch: the paper's own text. Never a build file, a script or a hidden folder, since the edits may become a pull request. */
-const TEXT_FILE = /^paper\/[^\p{Cc}\\]+\.(?:tex|bib|bbl|sty|cls|bst|tikz|md|txt|typ)$/iu;
+const TEXT_FILE = /^paper\/[^\p{Cc}\\]+\.(?:tex|bib|bbl|sty|cls|bst|tikz|typ)$/iu;
+/** What the page would not show of a line, or would show in another order than it is. */
+const UNSEEN = /[^\P{Cc}\t]|[\u2028\u2029\u202a-\u202e\u2066-\u2069]/u;
 /** Edits as agents wrote them: of a file inside the paper, each line one line and free of control characters. All or none. */
 function edits(value: unknown): Edit[] {
   if (!Array.isArray(value) || value.length > 2000) return [];
@@ -67,16 +69,16 @@ function edits(value: unknown): Edit[] {
   const read = value.map((item): Edit | null => {
     if (!record(item) || typeof item.file !== "string" || item.file.length > 300 || !TEXT_FILE.test(item.file) || item.file.split("/").some((part) => !part || part.startsWith(".")) || !count(item.line)) return null;
     const [old, next] = [lines(item.old), lines(item.new)];
-    return old && next && old.length + next.length ? { file: item.file.slice("paper/".length), line: item.line as number, old, new: next } : null;
+    return old && next && old.length + next.length && !next.some((line) => UNSEEN.test(line)) ? { file: item.file.slice("paper/".length), line: item.line as number, old, new: next } : null;
   });
   return read.every((item): item is Edit => item !== null) ? read : [];
 }
 
-/** The files the edits touch, as given, by their path in the paper. A file that is not text is left out, and its edits then do not fit. */
+/** The files the edits touch, as given, by their path in the paper. A file that is not text, or that was not UTF-8, is left out, and its edits then do not fit. */
 export function parseSources(text: string | null): Sources {
   try {
     const value: unknown = JSON.parse(text ?? "{}");
-    return record(value) ? Object.fromEntries(Object.entries(value).flatMap(([name, held]) => (name.startsWith("paper/") && typeof held === "string" ? [[name.slice("paper/".length), held]] : []))) : {};
+    return record(value) ? Object.fromEntries(Object.entries(value).flatMap(([name, held]) => (name.startsWith("paper/") && typeof held === "string" && !held.includes("\uFFFD") ? [[name.slice("paper/".length), held]] : []))) : {};
   } catch {
     return {};
   }

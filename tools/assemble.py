@@ -11,12 +11,20 @@ files the proposed edits touch, as given) and fixes.patch.
 import hashlib, json, re, shutil, subprocess, sys, tempfile
 from pathlib import Path
 
+from apply import clash, made
+
 ROOT = Path.cwd()
 OUT = ROOT / "deliverables"
 SEVERITIES = ["critical", "high", "medium", "low"]
 KINDS = ["error", "suggestion"]
 CATEGORIES = ["writing", "ai-writing", "layout", "figure", "reference", "submission", "numbers", "code", "rerun", "theory", "citation", "novelty", "design", "integrity"]
 MOST_SUGGESTIONS, MOST_OBJECTIONS, MOST_FIRST, MOST_EDITS = 10, 5, 10, 20
+# What an edit may touch: the paper's own text, no build file (`TEXT_FILE` in src/findings.ts).
+EDITABLE = re.compile(r"(?i)^(?!.*/\.)paper/.+\.(tex|bib|bbl|sty|cls|bst|tikz|typ)$")
+# What a page would not show of a line, or would show in another order than it is.
+UNSEEN = re.compile("[\x00-\x08\x0a-\x1f\x7f-\x9f\u2028\u2029\u202a-\u202e\u2066-\u2069]")
+# A delivered file is at most 2 MiB (3.5 MiB in all), and these go with it whole.
+MOST_SOURCE = 1_500_000
 SUSPECT = re.compile(r"\b(SUSPECT|PROVED|DISMISSED)\s+([A-Za-z]+(?:-[A-Za-z]+)*-\d{1,3}-\d{1,4})\b")
 
 
@@ -49,7 +57,7 @@ def edit_problems(item):
         return [f"edits is a list of at most {MOST_EDITS}"]
     wrong = []
     for edit in edits:
-        said = isinstance(edit, dict) and isinstance(edit.get("line"), int) and all(isinstance(edit.get(side), list) and len(edit[side]) <= 200 and all(isinstance(line, str) and "\n" not in line and "\r" not in line for line in edit[side]) for side in ("old", "new"))
+        said = isinstance(edit, dict) and isinstance(edit.get("line"), int) and all(isinstance(edit.get(side), list) and len(edit[side]) <= 200 and all(isinstance(line, str) and len(line) <= 20_000 and "\n" not in line and "\r" not in line for line in edit[side]) for side in ("old", "new"))
         lines = as_given(edit.get("file")) if said else None
         if lines is None:
             wrong.append('an edit is {"file": "paper/…", "line": n, "old": [lines as given], "new": [lines]}, of a file of the paper as given')
@@ -60,26 +68,18 @@ def edit_problems(item):
             wrong.append(f"an edit's old lines are not what {edit['file']} says at line {start}: copy them whole")
         elif any("\ufffd" in line for line in lines):
             wrong.append(f"{edit['file']} is not UTF-8, so it takes no edits: say the change in fix")
-        elif not re.search(r"(?i)\.(tex|bib|bbl|sty|cls|bst|tikz|md|txt|typ)$", edit["file"]) or "/." in edit["file"]:
+        elif not EDITABLE.search(edit["file"]):
             wrong.append(f"{edit['file']} is not the paper's text: only that is edited")
-        elif there == edit["new"]:
+        elif any(UNSEEN.search(line) for line in edit["new"]):
+            wrong.append("a new line holds a character nobody can see")
+        elif there and start - 1 + len(there) == len(lines) and lines[-1] == "":
+            # The empty piece after a file's last newline is no line of it, so it is not replaced.
+            there = there[:-1]
+            edit["new"] = edit["new"][:-1] if edit["new"][-1:] == [""] else edit["new"]
+        if there == edit["new"]:
             wrong.append("an edit changes nothing")
         edit["old"] = there
     return wrong
-
-
-def clash(one, other):
-    """Two edits that cannot both be made (`clash` in src/edits.ts)."""
-    if one["file"] != other["file"]:
-        return False
-    a, b = (one["line"], len(one["old"])), (other["line"], len(other["old"]))
-    if not a[1] and not b[1]:
-        return a[0] == b[0]
-    if not a[1]:
-        return b[0] < a[0] < b[0] + b[1]
-    if not b[1]:
-        return a[0] < b[0] < a[0] + a[1]
-    return a[0] < b[0] + b[1] and b[0] < a[0] + a[1]
 
 
 def corrections():
@@ -97,12 +97,40 @@ def corrections():
             edits.append(edit)
         elif edit and line[:1] in "-+" and line:
             edit["old" if line[0] == "-" else "new"].append(line[1:].rstrip("\r"))
-    return edits
+    # What cannot be offered as a change stays in fixes.patch.
+    offered = {name: EDITABLE.search(name) and not any("\ufffd" in line for line in as_given(name) or ["\ufffd"]) for name in {edit["file"] for edit in edits}}
+    return [edit for edit in edits if offered[edit["file"]] and not any(UNSEEN.search(line) for line in edit["new"]) and all(len(line) <= 20_000 for line in edit["old"] + edit["new"])]
+
+
+def sources(findings, small, wrong):
+    """The files the edits touch, as given, and the small corrections that are left. Two edits of the same words are never both delivered, nor the edits of files too large to go with them."""
+    held, used = {}, 0
+    for name in sorted({edit["file"] for edit in [edit for item in findings for edit in item["edits"]] + small}, key=lambda name: (sum(map(len, as_given(name))), name)):
+        body = "\n".join(as_given(name))
+        used += len(json.dumps(body, ensure_ascii=False).encode())
+        if used <= MOST_SOURCE:
+            held[name] = body
+        else:
+            print(f"NOTE   {name} is too large to offer changes in: say them in fix, and correct small errors on fixes")
+    taken = []
+    for item in findings:
+        for index, edit in enumerate(item["edits"]):
+            other = next((name for name, against in taken + [(item["id"], each) for each in item["edits"][:index]] if clash(edit, against)), None)
+            if other:
+                wrong.append(f"{item['id']} ({edit['file']}:{edit['line']}) and {other} change the same words: give the change to one of them")
+                item["edits"] = []
+                break
+        if any(edit["file"] not in held for edit in item["edits"]):
+            item["edits"] = []
+        taken += [(item["id"], edit) for edit in item["edits"]]
+    small = [edit for edit in small if edit["file"] in held and not any(clash(edit, against) for _, against in taken)]
+    touched = {edit["file"] for edit in [edit for _, edit in taken] + small}
+    return {name: body for name, body in sorted(held.items()) if name in touched}, small
 
 
 def compiles(edits, main):
     """Whether the paper still compiles with every edit made. True where that cannot be told here."""
-    tool, build = ROOT / "tools" / "tectonic", ROOT / "checks" / "build.md"
+    tool, build = ROOT / ".tools" / "tectonic", ROOT / "checks" / "build.md"
     tool = tool if tool.exists() else shutil.which("tectonic")
     if not edits or not main or not tool or not build.exists() or not re.match(r"Compiles here \([^)]*\): yes", build.read_text(encoding="utf-8")):
         return True
@@ -110,19 +138,22 @@ def compiles(edits, main):
     key = hashlib.sha256(json.dumps(edits, sort_keys=True).encode()).hexdigest()
     if seen.exists() and json.loads(seen.read_text()).get("key") == key:
         return json.loads(seen.read_text())["ok"]
-    with tempfile.TemporaryDirectory() as folder:
-        copy = Path(folder) / "paper"
-        shutil.copytree(ROOT / "paper", copy, ignore=shutil.ignore_patterns(".git"), symlinks=True)
-        for name in {edit["file"] for edit in edits}:
-            lines = as_given(name)
-            for edit in sorted((each for each in edits if each["file"] == name), key=lambda each: (each["line"], len(each["old"])), reverse=True):
-                lines[edit["line"] - 1:edit["line"] - 1 + len(edit["old"])] = edit["new"]
-            (copy / name[6:]).write_text("\n".join(lines), encoding="utf-8")
-        source = copy / main[6:]
-        try:
-            ok = subprocess.run([str(tool), "-X", "compile", "--untrusted", "--outdir", folder, str(source)], cwd=source.parent, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=420).returncode == 0
-        except subprocess.TimeoutExpired:
-            return True
+    names = {edit["file"] for edit in edits}
+
+    def builds(changed):
+        with tempfile.TemporaryDirectory() as folder:
+            copy = Path(folder) / "paper"
+            shutil.copytree(ROOT / "paper", copy, ignore=shutil.ignore_patterns(".git"), symlinks=True)
+            for name in names:
+                (copy / name[6:]).write_text("\n".join(made(as_given(name), [each for each in changed if each["file"] == name])), encoding="utf-8")
+            source = copy / main[6:]
+            try:
+                return subprocess.run([str(tool), "-X", "compile", "--untrusted", "--outdir", folder, str(source)], cwd=source.parent, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=420).returncode == 0
+            except subprocess.TimeoutExpired:
+                return None
+
+    # An edit is to blame only where the paper as given still compiles here now.
+    ok = builds(edits) is not False or not builds([])
     seen.write_text(json.dumps({"key": key, "ok": ok}))
     return ok
 
@@ -173,7 +204,7 @@ def problems(item, pages):
         held = ROOT / "pages" / f"p-{page:02d}.txt"
         if held.exists() and squeeze("".join(quote)).lower() not in squeeze(held.read_text(encoding="utf-8", errors="replace")).lower():
             wrong.append(f"quote is not in the text of page {page} (pages/{held.name}); copy it from there")
-    return wrong + edit_problems(item)
+    return wrong
 
 
 def held(folder):
@@ -211,10 +242,12 @@ def main():
         wrong.append("checks/paper.json is missing: run kit/tools/prepare.py first")
     for path, item in held("findings"):
         bad = ["not a JSON object"] if item is None else problems(item, about.get("pages"))
-        if bad:
-            wrong.append(f"{path.relative_to(ROOT)}: " + "; ".join(bad))
-        else:
-            findings.append({**item, "suspect": path.stem})
+        unmade = [] if item is None else edit_problems(item)
+        if bad + unmade:
+            wrong.append(f"{path.relative_to(ROOT)}: " + "; ".join(bad + unmade))
+        if not bad:
+            # What was proved is delivered though its change is not right yet: the run may be stopped before it is.
+            findings.append({**item, "edits": [] if unmade else item["edits"], "suspect": path.stem})
     findings.sort(key=lambda item: (SEVERITIES.index(item["severity"]), KINDS.index(item["kind"]), item["suspect"]))
     suggestions = [item for item in findings if item["kind"] == "suggestion"]
     if len(suggestions) > MOST_SUGGESTIONS:
@@ -238,18 +271,13 @@ def main():
     unread = [area["area"] for area in areas if not area["readers"]]
     diff = patch(wrong)
     counts = {"suspected": max(len(settled), len(findings)), "dismissed": sum(1 for word in settled.values() if word == "DISMISSED")}
-    proposed = [(item["id"], edit) for item in findings for edit in item["edits"]]
-    for index, (one, edit) in enumerate(proposed):
-        for other, against in proposed[:index]:
-            if clash(edit, against):
-                wrong.append(f"{one} ({edit['file']}:{edit['line']}) and {other} edit the same lines: give the change to one of them")
-    # Where a finding rewrites a line, the finding's own edit stands and the small correction of that line is left out.
-    small = [edit for edit in (corrections() if diff else []) if not any(clash(edit, against) for _, against in proposed)]
-    every = [edit for _, edit in proposed] + small
+    # Where a finding rewrites the words of a small correction, the finding's own edit stands and the correction is left out.
+    source, small = sources(findings, corrections() if diff else [], wrong)
+    every = [edit for item in findings for edit in item["edits"]] + small
     if "--final" in sys.argv and not wrong and not compiles(every, about.get("main")):
         wrong.append("the paper no longer compiles with every edit made: correct the edit that breaks it (checks/build.md says it compiled before)")
     OUT.mkdir(exist_ok=True)
-    (OUT / "source.json").write_text(json.dumps({name: "\n".join(as_given(name)) for name in sorted({edit["file"] for edit in every})}, ensure_ascii=False), encoding="utf-8")
+    (OUT / "source.json").write_text(json.dumps(source, ensure_ascii=False), encoding="utf-8")
     delivery = {"version": 1, "paper": {name: about.get(name) for name in ("source", "main", "sha256", "pages", "venue", "code", "pdf_given", "commit")}, **counts, "corrected_lines": words(diff), "corrections": small, "findings": findings, "objections": objections[:MOST_OBJECTIONS], "areas": areas}
     (OUT / "findings.json").write_text(json.dumps(delivery, ensure_ascii=False, indent=1), encoding="utf-8")
     if diff:

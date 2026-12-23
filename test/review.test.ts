@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -83,7 +83,53 @@ test("any choice of edits gives the same file as applying its diff with git", ()
   }
 });
 
-test("edits that touch one line are not made together, and an edit of other words than the file's is not made", () => {
+test("the tool on the authors' own machine makes the same file as the page", () => {
+  let seed = 11;
+  const random = (most: number) => { seed = (seed * 48271) % 2147483647; return seed % most; };
+  const words = (count: number) => Array.from({ length: count }, () => ["a", "b", "aa", "ab", "é"][random(5)]).join(" ");
+  const at = mkdtempSync(join(tmpdir(), "prs-"));
+  const [sources, all]: [Record<string, string>, Edit[]] = [{}, []];
+  for (let round = 0; round < 80; round += 1) {
+    const file = `f${round}.tex`;
+    const lines = Array.from({ length: 1 + random(4) }, () => words(1 + random(6)));
+    sources[file] = lines.join("\n") + (random(2) ? "\n" : "");
+    const edits = Array.from({ length: 1 + random(5) }, (): Edit => {
+      const line = 1 + random(lines.length);
+      const old = lines.slice(line - 1, line - 1 + random(3));
+      // Most edits change a few words of a line, as a finding does.
+      const next = old.length && random(4) ? old.map((held) => held.split(" ").map((word) => (random(4) ? word : words(random(3)))).join(" ")) : Array.from({ length: random(3) }, () => words(2));
+      return { file, line, old, new: old.length + next.length ? next : ["new"] };
+    });
+    all.push(...together(edits));
+  }
+  mkdirSync(join(at, "paper"));
+  for (const [file, text] of Object.entries(sources)) writeFileSync(join(at, "paper", file), text);
+  writeFileSync(join(at, "findings.json"), JSON.stringify({ findings: [{ id: "F-01", edits: all.map((edit) => ({ ...edit, file: `paper/${edit.file}` })) }] }));
+  execFileSync("python3", [fileURLToPath(new URL("../tools/apply.py", import.meta.url)), at, join(at, "paper")]);
+  const after = applied(sources, all);
+  assert.ok(all.length > 120);
+  for (const [file, text] of Object.entries(sources)) assert.equal(readFileSync(join(at, "paper", file), "utf8"), after[file] ?? text, file);
+  rmSync(at, { recursive: true });
+});
+
+test("two findings change their own words of one line, in any choice, and git takes the diff", () => {
+  const line = "We gain 3.1 points on on all hosts, a pivotal tapestry, as in the table.";
+  const source = { "a.tex": `one\n${line}\nlast` };
+  const edit = (from: string, to: string): Edit => ({ file: "a.tex", line: 2, old: [line], new: [line.replace(from, to)] });
+  const [number, twice, flourish] = [edit("3.1", "1.3"), edit("on on", "on"), edit(", a pivotal tapestry,", ",")];
+  const below: Edit = { file: "a.tex", line: 2, old: [line, "last"], new: [line, "end"] };
+  assert.equal(applied(source, [number!, twice!, flourish!, below])["a.tex"], "one\nWe gain 1.3 points on all hosts, as in the table.\nend");
+  assert.equal(applied(source, [flourish!])["a.tex"], `one\n${line.replace(", a pivotal tapestry,", ",")}\nlast`);
+  assert.ok(clash(number!, edit("gain 3.1 points", "lose")));
+  const at = mkdtempSync(join(tmpdir(), "edits-"));
+  writeFileSync(join(at, "a.tex"), source["a.tex"]);
+  writeFileSync(join(at, "p.patch"), unified(source, [below, flourish!, number!, twice!]));
+  execFileSync("git", ["apply", "p.patch"], { cwd: at });
+  assert.equal(readFileSync(join(at, "a.tex"), "utf8"), "one\nWe gain 1.3 points on all hosts, as in the table.\nend");
+  rmSync(at, { recursive: true });
+});
+
+test("edits of the same words are not made together, and an edit of other words than the file's is not made", () => {
   const edit = (line: number, old: string[]): Edit => ({ file: "a.tex", line, old, new: ["x"] });
   assert.ok(clash(edit(1, ["a", "b"]), edit(2, ["b"])));
   assert.ok(!clash(edit(1, ["a"]), edit(2, ["b"])));
@@ -95,7 +141,7 @@ test("a finding's edits stay inside the paper, or it has none", () => {
   const read = (edits: unknown) => { const parsed = parsePaperFindings(JSON.stringify({ version: 1, findings: [{ ...good, edits }] })); assert.ok(parsed.ok); return parsed.review.findings[0]!.edits; };
   const edit = { file: "paper/s/a.tex", line: 2, old: ["a"], new: ["b"] };
   assert.deepEqual(read([edit]), [{ ...edit, file: "s/a.tex" }]);
-  for (const wrong of [{ file: "paper/../x" }, { file: "/etc/x.tex" }, { file: "paper/s/../../x.tex" }, { file: "paper/.github/workflows/a.md" }, { file: "paper/Makefile" }, { line: 0 }, { new: ["a\nb"] }, { old: [], new: [] }, { new: "b" }]) assert.deepEqual(read([edit, { ...edit, ...wrong }]), [], JSON.stringify(wrong));
+  for (const wrong of [{ file: "paper/../x" }, { file: "/etc/x.tex" }, { file: "paper/s/../../x.tex" }, { file: "paper/.github/workflows/a.md" }, { file: "paper/Makefile" }, { line: 0 }, { file: "paper/requirements.txt" }, { file: "paper/CLAUDE.md" }, { new: ["a\nb"] }, { new: ["a \u202e b"] }, { old: [], new: [] }, { new: "b" }]) assert.deepEqual(read([edit, { ...edit, ...wrong }]), [], JSON.stringify(wrong));
   assert.deepEqual(read(undefined), []);
 });
 

@@ -11,6 +11,41 @@ import json, sys
 from pathlib import Path
 
 
+def span(edit):
+    """What an edit really changes, in characters from the start of its first line (`spanOf` in src/edits.ts)."""
+    old, new = ("".join(line + "\n" for line in edit[side]) for side in ("old", "new"))
+    same = lambda one, two: next((index for index, (a, b) in enumerate(zip(one, two)) if a != b), min(len(one), len(two)))
+    head = same(old, new)
+    tail = min(same(old[::-1], new[::-1]), min(len(old), len(new)) - head)
+    return head, len(old) - tail, new[head:len(new) - tail]
+
+
+def clash(one, two):
+    """Two edits that cannot both be made: they change a character in common, or insert at one place."""
+    if one["file"] != two["file"]:
+        return False
+    if one["line"] > two["line"]:
+        one, two = two, one
+    apart = two["line"] - one["line"]
+    if apart > len(one["old"]):
+        return False
+    start = sum(len(line) + 1 for line in one["old"][:apart])
+    (a, b, _), (c, d, _) = span(one), span(two)
+    return a == c + start if a == b and c == d else a < d + start and c + start < b
+
+
+def made(lines, edits):
+    """A file's lines with the edits made, none of which clash."""
+    text, changes = "".join(line + "\n" for line in lines), []
+    for edit in edits:
+        start = sum(len(line) + 1 for line in lines[:edit["line"] - 1])
+        head, end, new = span(edit)
+        changes.append((start + head, start + end, new))
+    for head, end, new in sorted(changes, reverse=True):
+        text = text[:head] + new + text[end:]
+    return text[:-1].split("\n") if text else []
+
+
 def main():
     if len(sys.argv) < 3:
         raise SystemExit(__doc__)
@@ -33,14 +68,12 @@ def main():
         raw = path.read_bytes().decode("utf-8")
         ending = "\r\n" if "\r\n" in raw else "\n"
         lines = raw.replace("\r\n", "\n").split("\n")
-        mine = sorted((edit for edit in edits if edit["file"] == name), key=lambda edit: (edit["line"], len(edit["old"])), reverse=True)
+        mine = [edit for edit in edits if edit["file"] == name]
         if any(lines[edit["line"] - 1:edit["line"] - 1 + len(edit["old"])] != edit["old"] for edit in mine):
             print(f"changed since the review, left as it is: {path}")
             left += 1
             continue
-        for edit in mine:
-            lines[edit["line"] - 1:edit["line"] - 1 + len(edit["old"])] = edit["new"]
-        path.write_bytes(ending.join(lines).encode("utf-8"))
+        path.write_bytes(ending.join(made(lines, mine)).encode("utf-8"))
         print(f"{len(mine)} {'change' if len(mine) == 1 else 'changes'}: {path}")
     return 1 if left else 0
 
