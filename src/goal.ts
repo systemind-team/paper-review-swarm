@@ -160,6 +160,3 @@ Papers are rejected most for what cannot be proved: thin novelty, unclear signif
 - [ ] \`${REPORT_FILE}\` lists every area with its readers, and none is \`not read\`
 `;
 }
-
-/** The GitHub repository a paper review's goal reads, or null: what a private start is checked against. */
-export const isPaperGoal = (goal: string): boolean => goal.startsWith("# Paper review: ");
