@@ -49,6 +49,23 @@ class Source(InFolder):
         prepare.unpack(tar.getvalue(), self.root / "paper")
         self.assertEqual([path.relative_to(self.root).as_posix() for path in self.root.rglob("*") if path.is_file()], ["paper/p/main.tex"])
 
+    def test_a_private_repository_already_here_is_read_at_the_branch_asked_for(self):
+        env = {**os.environ, "GIT_CONFIG_GLOBAL": "/dev/null"}
+        far = self.root / "far"
+        far.mkdir()
+        git = lambda *command: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *command], check=True, capture_output=True, env=env)
+        git("init", "-q", "-b", "main", far)
+        (far / "main.tex").write_text("old")
+        git("-C", far, "add", "-A"), git("-C", far, "commit", "-qm", "a"), git("-C", far, "checkout", "-qb", "ready/v2")
+        (far / "main.tex").write_text("new")
+        git("-C", far, "commit", "-qam", "b"), git("-C", far, "checkout", "-q", "main")
+        git("clone", "-q", far, self.root / "repo")
+        prepare.from_github("me/paper", "ready/v2")
+        self.assertEqual((self.root / "paper" / "main.tex").read_text(), "new")
+        self.assertRegex(prepare.head(), "^[0-9a-f]{40}$")
+        with self.assertRaises(SystemExit):
+            prepare.from_github("me/paper", "gone")
+
     def test_a_large_file_sent_in_parts_is_put_together(self):
         held = io.BytesIO()
         with zipfile.ZipFile(held, "w") as archive:

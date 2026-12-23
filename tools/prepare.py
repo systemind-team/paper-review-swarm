@@ -112,6 +112,9 @@ def clone(slug, into, ref=None):
     if not SLUG.match(slug):
         raise SystemExit(f"{slug} is not owner/name")
     if into.exists():
+        # The worker's own clone of a private repository stands on its default branch.
+        if ref and run("git", "-C", into, "checkout", "--quiet", ref, "--")[0]:
+            raise SystemExit(f"{slug} has no {ref}")
         return
     code, said = run("git", "clone", "--quiet", *([] if ref else ["--depth", "1"]), f"https://github.com/{slug}", into, seconds=600)
     if code:
