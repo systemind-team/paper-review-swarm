@@ -13,6 +13,8 @@ export type Category = (typeof CATEGORIES)[number] | "other";
 
 export type PaperFinding = {
   id: string;
+  /** What it is known by while the review runs and its list is written again, worst first, each time: its suspect's name in the Room. The id, where a file names none. */
+  key: string;
   severity: Severity;
   kind: "error" | "suggestion";
   category: Category;
@@ -86,8 +88,14 @@ export function parseSources(text: string | null): Sources {
 /** Whether a finding's change can be made here: it has edits, and each is of the source as given. */
 export const ready = (list: readonly Edit[], sources: Sources): boolean => list.length > 0 && list.every((edit) => fits(edit, sources[edit.file]));
 
+const ID = /^F-\d{2,3}$/;
+/** A suspect's name as its raiser gave it: the seat's, and a number. */
+const SUSPECT = /^[a-z]+(?:-[a-z]+)*-\d{1,3}-\d{1,4}$/;
+/** What a finding may be asked for by (`PaperFinding.key`). */
+export const isFindingKey = (value: unknown): value is string => typeof value === "string" && (ID.test(value) || SUSPECT.test(value));
+
 function finding(value: unknown): PaperFinding | null {
-  if (!record(value) || typeof value.id !== "string" || !/^F-\d{2,3}$/.test(value.id) || !record(value.proof)) return null;
+  if (!record(value) || typeof value.id !== "string" || !ID.test(value.id) || !record(value.proof)) return null;
   const severity = SEVERITIES.find((item) => item === value.severity);
   const title = line(value.title, 200);
   const summary = block(value.summary, 1500);
@@ -97,6 +105,7 @@ function finding(value: unknown): PaperFinding | null {
   if (!severity || !title || !summary || !fix || !how || !output) return null;
   return {
     id: value.id,
+    key: typeof value.suspect === "string" && SUSPECT.test(value.suspect) ? value.suspect : value.id,
     severity,
     kind: value.kind === "suggestion" ? "suggestion" : "error",
     category: CATEGORIES.find((item) => item === value.category) ?? "other",
@@ -128,6 +137,8 @@ export function parsePaperFindings(text: string): Parsed {
   const read = value.findings.slice(0, MOST.findings).map(finding);
   const findings = read.filter((item): item is PaperFinding => item !== null);
   if (new Set(findings.map((item) => item.id)).size !== findings.length) return { ok: false, error: "two findings have one id" };
+  // Two that name one suspect: each goes by its id.
+  for (const item of findings) if (findings.some((other) => other !== item && other.key === item.key)) for (const other of findings.filter((held) => held.key === item.key)) other.key = other.id;
   const rank = (item: PaperFinding): number => SEVERITIES.indexOf(item.severity) * 2 + (item.kind === "suggestion" ? 1 : 0);
   findings.sort((left, right) => rank(left) - rank(right));
   return {
