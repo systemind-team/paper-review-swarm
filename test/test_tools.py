@@ -113,6 +113,16 @@ class Source(InFolder):
         self.assertEqual(len(notes), 1)
         self.assertIn("supplementary/broken.zip could not be unpacked", notes[0])
 
+    def test_a_sentence_that_says_what_a_table_shows_is_an_area_of_its_own(self):
+        (self.root / "paper").mkdir(exist_ok=True)
+        path = self.root / "paper" / "said.tex"
+        path.write_text("\\section{Results}\nTable~\\ref{t} lists the tasks.\n\nR2 gained\n3.55 points (Table~\\ref{t}).\n\n% cost fell in Table~\\ref{t}\n\nCosts increased for two hosts, as Table~\\ref{t} shows.\n\n\\begin{table}\\caption{The best, see \\ref{t}}\\end{table}\n\nThe gain is 4.10.\n")
+        self.assertEqual(prepare.said_of_results([path]), ["paper/said.tex:4", "paper/said.tex:9"])
+        prepare.areas([path], [], {}, {"pages": 1})
+        self.assertIn("| paper/said.tex:4, paper/said.tex:9 |", (self.root / "areas.md").read_text())
+        prepare.areas([path], [], {}, {"pages": 1}, ["impact"])
+        self.assertNotIn("What the text says of its results", (self.root / "areas.md").read_text())
+
     def test_the_areas_follow_what_was_asked_for(self):
         rows = lambda *focus: prepare.areas([], [], {"k": ()}, {"pages": 1}, *focus) and (self.root / "areas.md").read_text()
         (self.root / "checks" / "references.md").write_text("1 cited entry\n\n- not found: `k` (refs.bib:1) nearest: nothing\n")

@@ -562,6 +562,20 @@ def pdf_checks():
 
 # ---- areas -----------------------------------------------------------------------------------
 
+WAY = re.compile(r"(?i)(?<![\w.])\d+\.\d+|\\%|\b(?:increas|decreas|outperform|exceed|improv|declin|reduc|highest|lowest|higher|lower|best|worst|fewer|more than|less than)\w*")
+
+
+def said_of_results(files):
+    """Where a paragraph points at a table or figure and says a number or a direction: the sentences that must agree with it."""
+    found = []
+    for path in files:
+        text = "\n".join(COMMENT.sub("", line) for line in read(path).split("\n"))
+        for match in re.finditer(r"[^\n]*\S[^\n]*(?:\n[^\n]*\S[^\n]*)*", text):
+            if re.search(r"\\[A-Za-z]*ref\*?\s*\{", match[0]) and not re.search(r"\\(?:begin|end|caption)\b", match[0]) and WAY.search(re.sub(r"\\\w+\*?\s*\{[^}]*\}", "", match[0])):
+                found.append(f"{path.relative_to(ROOT).as_posix()}:{text.count(chr(10), 0, match.start()) + 1}")
+    return found
+
+
 def areas(files, floats, entries, about, focus=FOCI):
     rows = []
     for path in files:
@@ -593,6 +607,10 @@ def areas(files, floats, entries, about, focus=FOCI):
     unknown = re.findall(r"(?m)^- not (?:found|looked up): (`[^`]+`)", read(CHECKS / "references.md")) if keys and (CHECKS / "references.md").exists() else []
     most = max(3, -(-len(unknown) // 10))
     rows += [(f"Is there such a work: {', '.join(unknown[start:start + most])}", "checks/references.md") for start in range(0, len(unknown), most)]
+    # So is a sentence that says what a table shows: read with its whole section, a wrong number in it was passed over twice.
+    said = said_of_results(files) if "correctness" in focus else []
+    most = max(2, -(-len(said) // 12))
+    rows += [("What the text says of its results, each number and each direction against the table or the figure's data", ", ".join(said[start:start + most])) for start in range(0, len(said), most)]
     # What a row over the whole paper serves; None is every focus.
     whole = [
         (None, "The headline claims, against every table, figure and appendix", "the whole paper"),
