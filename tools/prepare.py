@@ -5,13 +5,18 @@
     python3 kit/tools/prepare.py --github owner/name [--ref main] [--main paper/main.tex]
     python3 kit/tools/prepare.py --inputs          # the files the authors attached, in inputs/
 
+An attached file named `supplementary-…` is what the authors submit beside the paper, whichever way
+the paper itself came: it goes to supplementary/. `--focus correctness,writing` leaves out the areas
+that only serve what was not asked for.
+
 Every seat may run the same command: the first one does the work and the others wait for it, then
 all print the same summary. Needs python3 and git. A TeX engine (Tectonic) and two PDF libraries
 are fetched into .tools/; whatever cannot be fetched is said in the summary and skipped.
 
 It writes: paper/ (the source, a git repository whose first commit is the paper as given),
 paper.pdf (the PDF the authors compiled, or ours where they gave none), pages/ (one picture and one
-text file a page), checks/ (one file a check, its summary first), areas.md, and code/ with --code.
+text file a page), checks/ (one file a check, its summary first), areas.md, code/ with --code, and
+supplementary/ (its archives unpacked, each PDF's pages beside it in <name>.pages/).
 """
 import argparse, concurrent.futures, difflib, gzip, hashlib, io, json, os, platform, re, shutil, subprocess, sys, tarfile, time, urllib.error, urllib.parse, urllib.request, zipfile
 from pathlib import Path
@@ -23,6 +28,8 @@ AGENT = {"User-Agent": "paper-review-swarm/1 (+https://github.com/systemind-team
 SLUG = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}$")
 ARXIV = re.compile(r"^(?:\d{4}\.\d{4,5}|[a-z-]+(?:\.[A-Z]{2})?/\d{7})(?:v\d+)?$")
 LIMIT = 300 * 1024 * 1024
+EXTRA, BESIDE = ROOT / "supplementary", "supplementary-"
+FOCI = ("impact", "correctness", "writing")
 TECTONIC = "0.15.0"
 UV = "0.9.18"
 
@@ -132,8 +139,8 @@ def from_github(slug, ref):
     return folder
 
 
-def from_inputs():
-    """What the authors attached. A large file arrives in parts, `name.001`, `name.002`, …"""
+def attached():
+    """What the authors attached, by name: the paper's files, and those beside it. A large file arrives in parts, `name.001`, `name.002`, …"""
     given, parts = {}, {}
     for path in sorted((ROOT / "inputs").glob("*")):
         part = re.match(r"^(.+)\.(\d{3})$", path.name)
@@ -143,8 +150,29 @@ def from_inputs():
             given[path.name] = path.read_bytes()
     for name, held in parts.items():
         given[name] = b"".join(path.read_bytes() for _, path in sorted(held))
+    return {name: data for name, data in given.items() if not name.startswith(BESIDE)}, {name[len(BESIDE):] or name: data for name, data in given.items() if name.startswith(BESIDE)}
+
+
+def supplement(given):
+    """What the authors submit beside the paper: an archive unpacked into a folder of its name, any other file as it is. Returns what could not be read."""
+    notes = []
+    for name, data in given.items():
+        EXTRA.mkdir(exist_ok=True)
+        stem = re.sub(r"(?i)\.(?:zip|tgz|tar|tar\.gz)$", "", name)
+        if stem == name:
+            (EXTRA / name).write_bytes(data)
+            continue
+        try:
+            unpack(data, EXTRA / stem)
+        except Exception as error:
+            # The paper is reviewed without it.
+            notes.append(f"supplementary/{name} could not be unpacked: {str(error)[:200]}")
+    return notes
+
+
+def from_inputs(given):
     if not given:
-        raise SystemExit("inputs/ is empty")
+        raise SystemExit("inputs/ holds no paper")
     for name, data in given.items():
         if data[:5] == b"%PDF-":
             PDF.write_bytes(data)
@@ -475,6 +503,24 @@ def reference_checks(entries, cites):
     write("references.md", lines)
 
 
+def supplement_pages():
+    """Runs under .tools/venv: each supplementary PDF's pages as pictures and text, beside it."""
+    import pypdfium2
+    left = 150
+    for path in sorted(EXTRA.rglob("*.pdf"))[:10]:
+        into = path.with_name(f"{path.name}.pages")
+        try:
+            document = pypdfium2.PdfDocument(str(path))
+            into.mkdir(exist_ok=True)
+            count = min(len(document), left)
+            left -= count
+            for index in range(count):
+                document[index].render(scale=1.6).to_pil().save(into / f"p-{index + 1:02d}.png")
+                (into / f"p-{index + 1:02d}.txt").write_text(document[index].get_textpage().get_text_bounded().replace("\r\n", "\n"), encoding="utf-8")
+        except Exception as error:
+            print(f"{path.relative_to(ROOT)}: {error}")
+
+
 def pdf_checks():
     """Runs under .tools/venv: pages as pictures and text, and what the PDF itself says."""
     import pdfplumber, pypdfium2
@@ -516,7 +562,7 @@ def pdf_checks():
 
 # ---- areas -----------------------------------------------------------------------------------
 
-def areas(files, floats, entries, about):
+def areas(files, floats, entries, about, focus=FOCI):
     rows = []
     for path in files:
         text, name = read(path), path.relative_to(ROOT).as_posix()
@@ -540,14 +586,30 @@ def areas(files, floats, entries, about):
     for kind, where, held, caption in floats:
         rows.append((f"{kind}: {caption[:70]}", where))
     keys = list(entries)
+    if "correctness" not in focus:
+        keys = []
     rows += [(f"References {start + 1} to {min(start + 40, len(keys))}", "checks/references.md") for start in range(0, len(keys), 40)]
     # One line of a long list is easily passed over: a work no service vouched for is a question of its own, and somebody answers it.
-    unknown = re.findall(r"(?m)^- not (?:found|looked up): (`[^`]+`)", read(CHECKS / "references.md")) if (CHECKS / "references.md").exists() else []
+    unknown = re.findall(r"(?m)^- not (?:found|looked up): (`[^`]+`)", read(CHECKS / "references.md")) if keys and (CHECKS / "references.md").exists() else []
     most = max(3, -(-len(unknown) // 10))
     rows += [(f"Is there such a work: {', '.join(unknown[start:start + most])}", "checks/references.md") for start in range(0, len(unknown), most)]
-    rows += [("The headline claims, against every table, figure and appendix", "the whole paper"), ("Numbers that must agree across the paper", "the whole paper"), ("What the venue asks of a submission", "checks/pdf.md, checks/source.md"), ("The writing as a whole: does each section do its job", "the whole paper"), ("Passages that read as if a model wrote them, paragraph by paragraph", "the whole paper, checks/source.md")]
+    # What a row over the whole paper serves; None is every focus.
+    whole = [
+        (None, "The headline claims, against every table, figure and appendix", "the whole paper"),
+        ("correctness", "Numbers that must agree across the paper", "the whole paper"),
+        ("impact", "What is new here, for whom, and whether the title, the abstract and the first figure show it", "the whole paper"),
+        (None, "What the venue asks of a submission", "checks/pdf.md, checks/source.md"),
+        ("writing", "The writing as a whole: does each section do its job", "the whole paper"),
+        ("writing", "Passages that read as if a model wrote them, paragraph by paragraph", "the whole paper, checks/source.md"),
+    ]
     if (ROOT / "code").exists():
-        rows += [("The code: does it do what the paper says", "code/"), ("The code's own results and logs, against the paper's tables", "code/")]
+        whole += [("correctness", "The code: does it do what the paper says", "code/"), ("correctness", "The code's own results and logs, against the paper's tables", "code/")]
+    if EXTRA.exists():
+        whole += [(None, "The supplementary files: is what the paper says of them there, and does it agree", "supplementary/")]
+        for folder in sorted(EXTRA.rglob("*.pdf.pages")):
+            pages, name = len(list(folder.glob("*.txt"))), folder.relative_to(ROOT).as_posix()
+            whole += [(None, f"{folder.name[:-len('.pages')]}, pages {first} to {min(first + 7, pages)}", f"{name}/p-{first:02d}") for first in range(1, pages + 1, 8)]
+    rows += [(title, where) for serves, title, where in whole if serves is None or serves in focus]
     (ROOT / "areas.md").write_text("\n".join(["# Areas", "", "Take an open area by writing your seat's name under Readers. Mark it read, with the number of suspects raised, when you are done.", "", "| Area | Where | Readers | Read |", "| --- | --- | --- | --- |", *[f"| {title.replace('|', '/')} | {where} |  |  |" for title, where in rows], ""]), encoding="utf-8")
     return len(rows)
 
@@ -557,13 +619,18 @@ def areas(files, floats, entries, about):
 def prepare(options):
     CHECKS.mkdir(exist_ok=True)
     notes, started, folder = [], time.time(), ""
+    papers, beside = attached()
+    if options.inputs and not papers:
+        # The paper itself may be called supplementary-something: with nothing else here, it is the paper.
+        papers, beside = beside, {}
+    notes += supplement(beside)
     if options.arxiv:
         said = from_arxiv(options.arxiv)
         notes += [said] if said else []
     elif options.github:
         folder = from_github(options.github, options.ref)
     else:
-        from_inputs()
+        from_inputs(papers)
     if not options.github:
         # A repository keeps its own paths: a pull request is made against them.
         flatten_single_folder()
@@ -612,7 +679,7 @@ def prepare(options):
 
     with concurrent.futures.ThreadPoolExecutor(2) as pool:
         jobs = [("references", pool.submit(reference_checks, entries, cites))] if entries else []
-        jobs += [("PDF", pool.submit(pages))] if PDF.exists() else []
+        jobs += [("PDF", pool.submit(pages))] if PDF.exists() or any(EXTRA.rglob("*.pdf")) else []
         for name, job in jobs:
             try:
                 job.result()
@@ -623,12 +690,12 @@ def prepare(options):
         notes.append("There is no LaTeX source: findings quote the PDF's text by page, and there is no patch.")
     if not PDF.exists():
         notes.append("There is no PDF: nobody reports how a page looks." if main else "There is no paper here: no LaTeX file with a \\documentclass and no PDF that is plainly the paper. Look once by hand; if there is none, say so in the Room and hand in no findings.")
-    total = areas(files, floats, entries, about)
-    about = {"source": f"arXiv:{options.arxiv}" if options.arxiv else f"https://github.com/{options.github}" if options.github else "attached", "main": main.relative_to(ROOT).as_posix() if main else None, "sha256": hashlib.sha256(PDF.read_bytes()).hexdigest() if PDF.exists() else None, "pages": about.get("pages"), "venue": options.venue, "code": options.code, "pdf_given": given, "commit": head()}
+    total = areas(files, floats, entries, about, options.focus or FOCI)
+    about = {"source": f"arXiv:{options.arxiv}" if options.arxiv else f"https://github.com/{options.github}" if options.github else "attached", "main": main.relative_to(ROOT).as_posix() if main else None, "sha256": hashlib.sha256(PDF.read_bytes()).hexdigest() if PDF.exists() else None, "pages": about.get("pages"), "venue": options.venue, "code": options.code, "focus": options.focus, "supplementary": sorted(beside), "pdf_given": given, "commit": head()}
     (CHECKS / "paper.json").write_text(json.dumps(about, indent=1))
     first = lambda name: read(CHECKS / name).split("\n", 1)[0] if (CHECKS / name).exists() else "did not run."
     lines = ["# Ready", "", f"- Source: {about['source']}, main file {about['main'] or 'none'}. {'There is no paper.pdf' if not PDF.exists() else 'The page truth is paper.pdf, the PDF the authors gave' if given else 'The page truth is paper.pdf, compiled here, since the authors gave none: its page count may differ from theirs, so nobody reports a page limit from it'}.",
-             f"- checks/build.md: {first('build.md')}", f"- checks/source.md: {first('source.md')}", f"- checks/references.md: {first('references.md')}", f"- checks/pdf.md: {first('pdf.md')}", f"- areas.md: {total} areas, all open.", *[f"- {note}" for note in notes], "", f"Took {time.time() - started:.0f} s."]
+             f"- checks/build.md: {first('build.md')}", f"- checks/source.md: {first('source.md')}", f"- checks/references.md: {first('references.md')}", f"- checks/pdf.md: {first('pdf.md')}", *([f"- supplementary/: {', '.join(sorted(beside))}."] if beside else []), f"- areas.md: {total} areas, all open.", *[f"- {note}" for note in notes], "", f"Took {time.time() - started:.0f} s."]
     (CHECKS / "summary.tmp").write_text("\n".join(lines) + "\n", encoding="utf-8")
     (CHECKS / "summary.tmp").replace(DONE)
 
@@ -643,9 +710,12 @@ def main():
     source.add_argument("--build", help=argparse.SUPPRESS)
     for name in ("--ref", "--main", "--code", "--venue"):
         parser.add_argument(name)
+    parser.add_argument("--focus", type=lambda said: [item for item in FOCI if item in said.split(",")])
     options = parser.parse_args()
     if options.pdf_checks:
-        return pdf_checks()
+        if PDF.exists():
+            pdf_checks()
+        return supplement_pages()
     if options.build:
         try:
             return build(Path(options.build)) and None

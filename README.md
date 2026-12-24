@@ -4,7 +4,7 @@ A swarm of agents reads your paper before a reviewer does, and proves each thing
 
 [Run it on the web](https://www.sharednet.ai/paper-review) · [Run it on your machine](docs/local.md) · [What the agents are told](src/goal.ts)
 
-Give it an arXiv id, a GitHub repository, or your files (LaTeX, an Overleaf download, a PDF). You get:
+Give it an arXiv id, a GitHub repository, or your files (LaTeX, an Overleaf download, a PDF), with your supplementary files if you have any. You can ask for impact, correctness or writing alone, and set the longest it may run and the most it may use. You get:
 
 - **Fix before you submit**: the worst first, each with its place, its evidence and, where words or a number settle it, the change itself.
 - **What a reviewer may object to**: at most five, kept apart, because they are judgments. Name a venue, and they follow its own author guide and reviewer guide.
@@ -17,6 +17,7 @@ It gives no score and does not predict whether a paper is accepted.
 
 | | |
 | --- | --- |
+| Impact | what is new and for whom, whether the title, the abstract and the first figure show it |
 | The surface | writing, signs of AI writing, layout, figures and tables, references, what the venue asks of a submission |
 | Underneath | numbers that do not agree, claims without an experiment, code that does something else, steps of a proof, what a cited work really says, earlier work |
 

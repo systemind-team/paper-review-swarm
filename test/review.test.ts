@@ -28,8 +28,22 @@ test("nothing that a shell would read gets into the command", () => {
 test("the goal fits what a start takes, with room for what the service adds", () => {
   const goal = paperGoal({ source: { kind: "arxiv", id: "2610.00980" }, code: parseGithub("a/b"), venue: "ICLR 2027", time: "2 hours" });
   assert.ok(Buffer.byteLength(goal) < 24_000);
+  const most = paperGoal({ source: { kind: "files", name: "a.zip" }, code: parseGithub("a/b"), venue: "ICLR 2027", time: "2 hours", budget: "10M", focus: ["impact", "correctness"], supplementary: true });
+  assert.ok(Buffer.byteLength(most) < 26_000);
   assert.match(goal, /--branch v1 https:\/\/github\.com\/systemind-team\/paper-review-swarm/);
   assert.doesNotMatch(paperGoal({ source: { kind: "files", name: "a.zip" }, placed: true }), /git clone/);
+});
+
+test("a review asked for less says so to the team, and one asked for everything reads as it always has", () => {
+  const paper = { source: parseSource("2610.00980")!, time: "1 hour" };
+  assert.equal(paperGoal({ ...paper, focus: ["writing", "impact", "correctness"] }), paperGoal(paper));
+  assert.equal(paperGoal({ ...paper, focus: [] }), paperGoal(paper));
+  const goal = paperGoal({ ...paper, budget: "5M", focus: ["correctness"] });
+  assert.match(goal, /--arxiv 2610\.00980 --focus correctness\n/);
+  assert.match(goal, /Only this: whether what the paper says is right[^\n]*Correct no small errors\. Write no likely objections\./);
+  assert.match(goal, /1 hour from the Room's opening and 5M tokens between its seats/);
+  assert.doesNotMatch(goal, /supplementary/i);
+  assert.match(paperGoal({ ...paper, supplementary: true }), /Supplementary: the attached files named `supplementary-…`/);
 });
 
 const good = { id: "F-01", severity: "high", kind: "error", category: "numbers", title: "A\u202e title", file: "paper/a.tex", line: 3, page: 1, quote: ["x"], summary: "s", consequence: "c", fix: "f", proof: { how: "h", output: "o" }, found_by: "codex-1", proved_by: "codex-2" };
@@ -52,11 +66,13 @@ test("the team always has a seat that proves what another raised", () => {
 test("the local script writes a folder a run can start in", () => {
   const at = mkdtempSync(join(tmpdir(), "prs-"));
   writeFileSync(join(at, "my paper.tex"), "\\documentclass{article}");
+  writeFileSync(join(at, "data.csv"), "1,2");
   const out = join(at, "out");
-  const said = execFileSync("node", [fileURLToPath(new URL("../scripts/local-review.ts", import.meta.url)), join(at, "my paper.tex"), "--agent", "codex", "--agent", "claude-code", "--out", out], { encoding: "utf8" });
+  const said = execFileSync("node", [fileURLToPath(new URL("../scripts/local-review.ts", import.meta.url)), join(at, "my paper.tex"), "--supplementary", join(at, "data.csv"), "--focus", "correctness", "--time", "1h", "--budget", "5M", "--agent", "codex", "--agent", "claude-code", "--out", out], { encoding: "utf8" });
   assert.match(said, /--agent codex \\\n\s+--agent claude-code/);
-  for (const name of ["TASK.md", "inputs/my paper.tex", "kit/tools/prepare.py", "kit/tools/assemble.py", ".review/check.mjs", ".review/findings.mts"]) assert.ok(existsSync(join(out, name)), name);
-  assert.match(readFileSync(join(out, "TASK.md"), "utf8"), /prepare\.py --inputs/);
+  assert.match(said, /'after: 1h'[^]*'budget: 5M tokens'/);
+  for (const name of ["TASK.md", "inputs/my paper.tex", "inputs/supplementary-data.csv", "kit/tools/prepare.py", "kit/tools/assemble.py", ".review/check.mjs", ".review/findings.mts"]) assert.ok(existsSync(join(out, name)), name);
+  assert.match(readFileSync(join(out, "TASK.md"), "utf8"), /prepare\.py --inputs --focus correctness/);
 });
 
 test("any choice of edits gives the same file as applying its diff with git", () => {

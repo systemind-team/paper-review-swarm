@@ -29,8 +29,11 @@ The paper is an arXiv id, a GitHub repository, a folder, or its files (`paper.zi
 | --- | --- |
 | `--agent codex`, `claude-code`, `codex:<model>` | once per seat; the default is four Codex seats. Two makers' models find different errors |
 | `--code owner/name` | the paper's public code |
+| `--supplementary <file>` | a file you submit beside the paper, once per file: a PDF, a zip of code or data |
 | `--venue "ICLR 2027"` | checks what that venue asks of a submission |
-| `--quick` | 30 minutes: the surface, the references and the headline claims |
+| `--focus correctness` | `impact`, `correctness`, `writing`, or two with a comma between; the default is all three |
+| `--time 1h`, `--budget 5M` | the longest it may run and the most tokens it may use; the defaults are 2h and 10M |
+| `--quick` | the surface, the references and the headline claims, in 30 minutes and 5M tokens |
 
 It writes `TASK.md` (what the agents are told), `kit/` (the tools) and `.review/` (the check that ends the run), and prints the command to run.
 

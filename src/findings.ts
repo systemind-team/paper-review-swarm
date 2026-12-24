@@ -8,7 +8,7 @@ import { fits, type Edit, type Sources } from "./edits.ts";
  */
 export const SEVERITIES = ["critical", "high", "medium", "low"] as const;
 export type Severity = (typeof SEVERITIES)[number];
-export const CATEGORIES = ["writing", "ai-writing", "layout", "figure", "reference", "submission", "numbers", "code", "rerun", "theory", "citation", "novelty", "design", "integrity"] as const;
+export const CATEGORIES = ["writing", "ai-writing", "layout", "figure", "reference", "submission", "numbers", "code", "rerun", "theory", "citation", "novelty", "design", "impact", "integrity"] as const;
 export type Category = (typeof CATEGORIES)[number] | "other";
 
 export type PaperFinding = {

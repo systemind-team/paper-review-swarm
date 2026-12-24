@@ -29,7 +29,7 @@ class InFolder(unittest.TestCase):
     def setUp(self):
         self.folder = tempfile.TemporaryDirectory()
         self.root = Path(self.folder.name).resolve()
-        for name, value in (("ROOT", self.root), ("PAPER", self.root / "paper"), ("CHECKS", self.root / "checks"), ("PDF", self.root / "paper.pdf")):
+        for name, value in (("ROOT", self.root), ("PAPER", self.root / "paper"), ("CHECKS", self.root / "checks"), ("PDF", self.root / "paper.pdf"), ("EXTRA", self.root / "supplementary")):
             setattr(prepare, name, value)
         (self.root / "checks").mkdir()
 
@@ -85,8 +85,49 @@ class Source(InFolder):
         data = held.getvalue()
         for number, start in enumerate(range(0, len(data), 100), 1):
             (self.root / "inputs" / f"paper.zip.{number:03d}").write_bytes(data[start:start + 100])
-        prepare.from_inputs()
+        papers, beside = prepare.attached()
+        prepare.from_inputs(papers)
         self.assertEqual((self.root / "paper" / "main.tex").read_text(), TEX)
+        self.assertEqual(beside, {})
+
+    def test_supplementary_files_stay_apart_from_the_paper(self):
+        held = io.BytesIO()
+        with zipfile.ZipFile(held, "w") as archive:
+            archive.writestr("run.py", "print(1)")
+            archive.writestr("main.tex", "not the paper")
+        inputs = self.root / "inputs"
+        inputs.mkdir()
+        (inputs / "main.tex").write_text(TEX)
+        (inputs / "supplementary-code.zip.001").write_bytes(held.getvalue()[:90])
+        (inputs / "supplementary-code.zip.002").write_bytes(held.getvalue()[90:])
+        (inputs / "supplementary-proofs.pdf").write_bytes(b"%PDF-1.4 proofs")
+        (inputs / "supplementary-broken.zip").write_bytes(b"PK\x03\x04 cut short")
+        papers, beside = prepare.attached()
+        notes = prepare.supplement(beside)
+        prepare.from_inputs(papers)
+        self.assertEqual((self.root / "paper" / "main.tex").read_text(), TEX)
+        # A supplementary PDF is never taken for the paper's own.
+        self.assertFalse((self.root / "paper.pdf").exists())
+        self.assertEqual((self.root / "supplementary" / "code" / "run.py").read_text(), "print(1)")
+        self.assertTrue((self.root / "supplementary" / "proofs.pdf").exists())
+        self.assertEqual(len(notes), 1)
+        self.assertIn("supplementary/broken.zip could not be unpacked", notes[0])
+
+    def test_the_areas_follow_what_was_asked_for(self):
+        rows = lambda *focus: prepare.areas([], [], {"k": ()}, {"pages": 1}, *focus) and (self.root / "areas.md").read_text()
+        (self.root / "checks" / "references.md").write_text("1 cited entry\n\n- not found: `k` (refs.bib:1) nearest: nothing\n")
+        everything = ["Is there such a work: `k`", "References 1 to 1", "Numbers that must agree", "What is new here", "Passages that read as if a model"]
+        for wanted in everything:
+            self.assertIn(wanted, rows())
+        for focus, kept in (("correctness", everything[:3]), ("impact", everything[3:4]), ("writing", everything[4:])):
+            said = rows([focus])
+            self.assertEqual([each for each in everything if each in said], kept)
+            self.assertIn("The headline claims", said)
+        pages = self.root / "supplementary" / "proofs.pdf.pages"
+        pages.mkdir(parents=True)
+        for page in range(1, 11):
+            (pages / f"p-{page:02d}.txt").write_text("x")
+        self.assertIn("| proofs.pdf, pages 9 to 10 | supplementary/proofs.pdf.pages/p-09 |", rows(["impact"]))
 
     def test_the_checks_find_what_is_planted_and_leave_comments_alone(self):
         (self.root / "paper").mkdir()
@@ -182,7 +223,7 @@ class Assemble(InFolder):
         self.assertIn("+\\section{Method} See Table~\\ref{t}. We use Adam", patch)
 
     def test_what_an_agent_got_wrong_is_said_and_not_delivered(self):
-        for changes, words in (({"quote": ["We gain 9 points."]}, "quote is not what"), ({"line": 999}, "which has"), ({"file": "paper/../secret"}, "not in the paper"), ({"proved_by": "codex-1"}, "their own suspect"), ({"page": 9}, "page is a page"), ({"kind": "suggestion"}, "medium at most"), ({"proof": {"how": "h"}}, "proof needs")):
+        for changes, words in (({"quote": ["We gain 9 points."]}, "quote is not what"), ({"line": 999}, "which has"), ({"file": "paper/../secret"}, "not in the paper"), ({"file": "supplementary/none.py"}, "not among the supplementary"), ({"proved_by": "codex-1"}, "their own suspect"), ({"page": 9}, "page is a page"), ({"kind": "suggestion"}, "medium at most"), ({"proof": {"how": "h"}}, "proof needs")):
             code, said = self.run_it("--final", **changes)
             self.assertEqual(code, 1, words)
             self.assertIn(words, said)

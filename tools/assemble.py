@@ -17,7 +17,7 @@ ROOT = Path.cwd()
 OUT = ROOT / "deliverables"
 SEVERITIES = ["critical", "high", "medium", "low"]
 KINDS = ["error", "suggestion"]
-CATEGORIES = ["writing", "ai-writing", "layout", "figure", "reference", "submission", "numbers", "code", "rerun", "theory", "citation", "novelty", "design", "integrity"]
+CATEGORIES = ["writing", "ai-writing", "layout", "figure", "reference", "submission", "numbers", "code", "rerun", "theory", "citation", "novelty", "design", "impact", "integrity"]
 MOST_SUGGESTIONS, MOST_OBJECTIONS, MOST_FIRST, MOST_EDITS = 10, 5, 10, 20
 # What an edit may touch: the paper's own text, no build file (`TEXT_FILE` in src/findings.ts).
 EDITABLE = re.compile(r"(?i)^(?!.*/\.)paper/.+\.(tex|bib|bbl|sty|cls|bst|tikz|typ)$")
@@ -200,6 +200,8 @@ def problems(item, pages):
                 there = [squeeze(each) for each in lines[line - 1:line - 1 + len(quote)]]
                 if [squeeze(each) for each in quote] != there and squeeze("".join(quote)) not in "".join(there):
                     wrong.append(f"quote is not what {item['file']} says at line {line}: it says “{lines[line - 1][:100]}”")
+        elif str(item["file"]).startswith("supplementary/") and not (ROOT / str(item["file"])).is_file():
+            wrong.append(f"{item['file']} is not among the supplementary files")
     elif quote and isinstance(page, int):
         held = ROOT / "pages" / f"p-{page:02d}.txt"
         if held.exists() and squeeze("".join(quote)).lower() not in squeeze(held.read_text(encoding="utf-8", errors="replace")).lower():
