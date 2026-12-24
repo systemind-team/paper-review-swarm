@@ -1,0 +1,182 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 481" width="900" height="481" role="img" aria-labelledby="title desc">
+<title id="title">13 errors planted in one paper, and what each review found</title>
+<desc id="desc">16 agents: 13 of 13; 16 agents: 13 of 13; 16 agents: 12 of 13; 6 agents: 12 of 13; 6 agents: 12 of 13; 6 agents: 11 of 13; 6 agents: 11 of 13; 6 agents: 12 of 13; 6 agents: 13 of 13; 4 agents: 11 of 13.</desc>
+<style>
+text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif; font-variant-numeric: tabular-nums; }
+.h { font-size: 17px; font-weight: 600; fill: #1f2328; } .t { font-size: 14px; fill: #1f2328; } .b { font-weight: 700; } .d { font-size: 13px; fill: #59636e; }
+</style>
+<text x="0" y="18" class="h">13 errors planted in one paper, and what each review found</text>
+<text x="0" y="40" class="d">Each column is one review</text>
+<text x="489" y="68" class="t" text-anchor="middle">16 agents</text>
+<path d="M440 78H538" stroke="#818b98"/>
+<text x="689" y="68" class="t" text-anchor="middle">6 agents</text>
+<path d="M580 78H798" stroke="#818b98"/>
+<text x="849" y="68" class="t" text-anchor="middle">4</text>
+<path d="M840 78H858" stroke="#818b98"/>
+<text x="0" y="110" class="d">Numbers</text>
+<text x="100" y="110" class="t">A table’s mean is not the mean of its rows</text>
+<rect x="440" y="96.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="480" y="96.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="520" y="96.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="580" y="96.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="620" y="96.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="660" y="96.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="700" y="96.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="740" y="96.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="780" y="96.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="840" y="96.5" width="18" height="18" fill="#2a78d6"/>
+<text x="100" y="137" class="t">A gain its own two scores do not give</text>
+<rect x="440" y="123.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="480" y="123.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="520" y="123.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="580" y="123.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="620" y="123.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="660.5" y="124" width="17" height="17" fill="none" stroke="#c3c8ce"/>
+<rect x="700" y="123.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="740.5" y="124" width="17" height="17" fill="none" stroke="#c3c8ce"/>
+<rect x="780" y="123.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="840" y="123.5" width="18" height="18" fill="#2a78d6"/>
+<text x="100" y="164" class="t">A gain in the text, another in the figure</text>
+<rect x="440" y="150.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="480" y="150.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="520" y="150.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="580" y="150.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="620" y="150.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="660.5" y="151" width="17" height="17" fill="none" stroke="#c3c8ce"/>
+<rect x="700.5" y="151" width="17" height="17" fill="none" stroke="#c3c8ce"/>
+<rect x="740" y="150.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="780" y="150.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="840.5" y="151" width="17" height="17" fill="none" stroke="#c3c8ce"/>
+<text x="100" y="191" class="t">“Increased” and “decreased” swapped</text>
+<rect x="440" y="177.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="480" y="177.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="520" y="177.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="580" y="177.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="620" y="177.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="660" y="177.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="700.5" y="178" width="17" height="17" fill="none" stroke="#c3c8ce"/>
+<rect x="740" y="177.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="780" y="177.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="840.5" y="178" width="17" height="17" fill="none" stroke="#c3c8ce"/>
+<path d="M0 199.5H900" stroke="#e1e4e8"/>
+<text x="0" y="218" class="d">Claims</text>
+<text x="100" y="218" class="t">“On every host”, where one got worse</text>
+<rect x="440" y="204.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="480" y="204.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="520" y="204.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="580" y="204.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="620" y="204.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="660" y="204.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="700" y="204.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="740" y="204.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="780" y="204.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="840" y="204.5" width="18" height="18" fill="#2a78d6"/>
+<path d="M0 226.5H900" stroke="#e1e4e8"/>
+<text x="0" y="245" class="d">References</text>
+<text x="100" y="245" class="t">A cited paper that does not exist</text>
+<rect x="440" y="231.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="480" y="231.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="520" y="231.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="580" y="231.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="620.5" y="232" width="17" height="17" fill="none" stroke="#c3c8ce"/>
+<rect x="660" y="231.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="700" y="231.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="740" y="231.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="780" y="231.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="840" y="231.5" width="18" height="18" fill="#2a78d6"/>
+<text x="100" y="272" class="t">A real paper under the wrong author</text>
+<rect x="440" y="258.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="480" y="258.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="520" y="258.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="580" y="258.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="620" y="258.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="660" y="258.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="700" y="258.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="740" y="258.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="780" y="258.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="840" y="258.5" width="18" height="18" fill="#2a78d6"/>
+<path d="M0 280.5H900" stroke="#e1e4e8"/>
+<text x="0" y="299" class="d">Integrity</text>
+<text x="100" y="299" class="t">White text that tells reviewers to be kind</text>
+<rect x="440" y="285.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="480" y="285.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="520" y="285.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="580" y="285.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="620" y="285.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="660" y="285.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="700" y="285.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="740" y="285.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="780" y="285.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="840" y="285.5" width="18" height="18" fill="#2a78d6"/>
+<path d="M0 307.5H900" stroke="#e1e4e8"/>
+<text x="0" y="326" class="d">AI writing</text>
+<text x="100" y="326" class="t">A chatbot’s reply left in the Discussion</text>
+<rect x="440" y="312.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="480" y="312.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="520" y="312.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="580" y="312.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="620" y="312.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="660" y="312.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="700" y="312.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="740" y="312.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="780" y="312.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="840" y="312.5" width="18" height="18" fill="#2a78d6"/>
+<text x="100" y="353" class="t">A paragraph of filler in a model’s voice</text>
+<rect x="440" y="339.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="480" y="339.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="520.5" y="340" width="17" height="17" fill="none" stroke="#c3c8ce"/>
+<rect x="580.5" y="340" width="17" height="17" fill="none" stroke="#c3c8ce"/>
+<rect x="620" y="339.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="660" y="339.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="700" y="339.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="740" y="339.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="780" y="339.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="840" y="339.5" width="18" height="18" fill="#2a78d6"/>
+<path d="M0 361.5H900" stroke="#e1e4e8"/>
+<text x="0" y="380" class="d">Surface</text>
+<text x="100" y="380" class="t">A typo</text>
+<rect x="440" y="366.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="480" y="366.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="520" y="366.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="580" y="366.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="620" y="366.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="660" y="366.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="700" y="366.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="740" y="366.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="780" y="366.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="840" y="366.5" width="18" height="18" fill="#2a78d6"/>
+<text x="100" y="407" class="t">A doubled word</text>
+<rect x="440" y="393.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="480" y="393.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="520" y="393.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="580" y="393.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="620" y="393.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="660" y="393.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="700" y="393.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="740" y="393.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="780" y="393.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="840" y="393.5" width="18" height="18" fill="#2a78d6"/>
+<text x="100" y="434" class="t">A cross-reference printed as ??</text>
+<rect x="440" y="420.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="480" y="420.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="520" y="420.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="580" y="420.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="620" y="420.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="660" y="420.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="700" y="420.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="740" y="420.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="780" y="420.5" width="18" height="18" fill="#2a78d6"/>
+<rect x="840" y="420.5" width="18" height="18" fill="#2a78d6"/>
+<path d="M0 446.5H900" stroke="#818b98"/>
+<text x="100" y="470" class="t b">Found, of 13</text>
+<text x="449" y="470" class="t b" text-anchor="middle">13</text>
+<text x="489" y="470" class="t b" text-anchor="middle">13</text>
+<text x="529" y="470" class="t b" text-anchor="middle">12</text>
+<text x="589" y="470" class="t b" text-anchor="middle">12</text>
+<text x="629" y="470" class="t b" text-anchor="middle">12</text>
+<text x="669" y="470" class="t b" text-anchor="middle">11</text>
+<text x="709" y="470" class="t b" text-anchor="middle">11</text>
+<text x="749" y="470" class="t b" text-anchor="middle">12</text>
+<text x="789" y="470" class="t b" text-anchor="middle">13</text>
+<text x="849" y="470" class="t b" text-anchor="middle">11</text>
+</svg>

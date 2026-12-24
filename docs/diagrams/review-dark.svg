@@ -1,0 +1,97 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 564" width="900" height="564" role="img" aria-labelledby="title desc">
+<title id="title">How a review works</title>
+<desc id="desc">Read all of it: your paper from arXiv, GitHub, Overleaf or a PDF; prepare.py compiles it, renders the pages and runs the checks; agents claim a section, a table or a figure, read it and take the next; they raise suspects with the line. Prove each suspect: another agent takes the authors' side and looks for the answer in the paper, and a suspect the paper answers is dismissed with the reason; the others get evidence, a script, a record or the cited paper's own words, then the change itself; assemble.py refuses a quote that is not in the paper. Change what you choose: report.md and findings.json, the worst first; you tick one change, some or all; you see each diff; you download the changed paper or open a pull request.</desc>
+<style>
+text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif; }
+.m { font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace; }
+.t { font-size: 14px; font-weight: 600; fill: #f0f6fc; }
+.t.m { font-size: 13px; }
+.t.a { font-weight: 500; fill: #9198a1; }
+.d { font-size: 12.5px; fill: #9198a1; }
+.d.m { font-size: 12px; }
+.f { font-size: 13px; font-weight: 600; fill: #9198a1; }
+.l { font-size: 12px; fill: #768390; }
+</style>
+<rect x="0.5" y="0.5" width="899" height="134" fill="none" stroke="#262c36" stroke-width="1"/>
+<text x="16" y="24" class="f">1 · Read all of it</text>
+<rect x="16" y="38" width="190" height="80" fill="none" stroke="#4d5561" stroke-width="1"/>
+<text x="30" y="63" class="t">Your paper</text>
+<text x="30" y="83" class="d">arXiv, GitHub, Overleaf</text>
+<text x="30" y="100" class="d">or a PDF; any supplement</text>
+<polyline points="206,78 242,78" fill="none" stroke="#6e7681" stroke-width="1"/>
+<polygon points="242,78 235.7,75.0 235.7,81.0" fill="#6e7681"/>
+<rect x="242" y="38" width="190" height="80" fill="none" stroke="#4d5561" stroke-width="1"/>
+<text x="256" y="63" class="t m">prepare.py</text>
+<text x="256" y="83" class="d">compiles it, renders the</text>
+<text x="256" y="100" class="d">pages, runs the checks</text>
+<polyline points="432,78 468,78" fill="none" stroke="#6e7681" stroke-width="1"/>
+<polygon points="468,78 461.7,75.0 461.7,81.0" fill="#6e7681"/>
+<rect x="468" y="38" width="190" height="80" fill="none" stroke="#4d5561" stroke-width="1"/>
+<text x="482" y="63" class="t">Agents read</text>
+<text x="482" y="83" class="d">claim a section, a table,</text>
+<text x="482" y="100" class="d">a figure; take the next</text>
+<polyline points="658,78 694,78" fill="none" stroke="#6e7681" stroke-width="1"/>
+<polygon points="694,78 687.7,75.0 687.7,81.0" fill="#6e7681"/>
+<rect x="694" y="38" width="190" height="80" fill="none" stroke="#4d5561" stroke-width="1"/>
+<text x="708" y="63" class="t">Suspects</text>
+<text x="708" y="83" class="d">what is wrong, at</text>
+<text x="708" y="100" class="d">which line</text>
+<polyline points="450,135 450,172" fill="none" stroke="#6e7681" stroke-width="1"/>
+<polygon points="450,172 453.0,165.7 447.0,165.7" fill="#6e7681"/>
+<rect x="0.5" y="172.5" width="899" height="216" fill="none" stroke="#262c36" stroke-width="1"/>
+<text x="16" y="196" class="f">2 · Prove each suspect</text>
+<rect x="16" y="210" width="190" height="80" fill="none" stroke="#4d5561" stroke-width="1"/>
+<text x="30" y="235" class="t">Another agent</text>
+<text x="30" y="255" class="d">takes the authors' side</text>
+<text x="30" y="272" class="d">and looks for the answer</text>
+<polyline points="206,250 242,250" fill="none" stroke="#6e7681" stroke-width="1"/>
+<polygon points="242,250 235.7,247.0 235.7,253.0" fill="#6e7681"/>
+<text x="224" y="243" class="l" text-anchor="middle">none</text>
+<rect x="242" y="210" width="190" height="80" fill="none" stroke="#4d5561" stroke-width="1"/>
+<text x="256" y="235" class="t">Evidence</text>
+<text x="256" y="255" class="d">a script, a record, the</text>
+<text x="256" y="272" class="d">cited paper's own words</text>
+<polyline points="432,250 468,250" fill="none" stroke="#6e7681" stroke-width="1"/>
+<polygon points="468,250 461.7,247.0 461.7,253.0" fill="#6e7681"/>
+<rect x="468" y="210" width="190" height="80" fill="none" stroke="#4d5561" stroke-width="1"/>
+<text x="482" y="235" class="t">The change</text>
+<text x="482" y="255" class="d">the new words or number,</text>
+<text x="482" y="272" class="d">in your own voice</text>
+<polyline points="658,250 694,250" fill="none" stroke="#6e7681" stroke-width="1"/>
+<polygon points="694,250 687.7,247.0 687.7,253.0" fill="#6e7681"/>
+<rect x="694" y="210" width="190" height="80" fill="none" stroke="#4d5561" stroke-width="1"/>
+<text x="708" y="235" class="t m">assemble.py</text>
+<text x="708" y="255" class="d">refuses a quote that is</text>
+<text x="708" y="272" class="d">not in the paper</text>
+<polyline points="111,290 111,324" fill="none" stroke="#6e7681" stroke-width="1" stroke-dasharray="4 3"/>
+<polygon points="111,324 114.0,317.7 108.0,317.7" fill="#6e7681"/>
+<text x="121" y="311" class="l">the paper answers it</text>
+<rect x="16" y="324" width="190" height="50" fill="none" stroke="#4d5561" stroke-width="1" stroke-dasharray="4 3"/>
+<text x="30" y="352.5" class="t a">Dismissed, reason given</text>
+<polyline points="450,389 450,428" fill="none" stroke="#6e7681" stroke-width="1"/>
+<polygon points="450,428 453.0,421.7 447.0,421.7" fill="#6e7681"/>
+<rect x="0.5" y="428.5" width="899" height="134" fill="none" stroke="#262c36" stroke-width="1"/>
+<text x="16" y="452" class="f">3 · Change what you choose</text>
+<rect x="16" y="466" width="190" height="80" fill="none" stroke="#4493f0" stroke-width="1.5"/>
+<text x="30" y="491" class="t m">report.md</text>
+<text x="30" y="511" class="d m">findings.json</text>
+<text x="30" y="528" class="d">the worst first</text>
+<polyline points="206,506 242,506" fill="none" stroke="#6e7681" stroke-width="1"/>
+<polygon points="242,506 235.7,503.0 235.7,509.0" fill="#6e7681"/>
+<rect x="242" y="466" width="190" height="80" fill="none" stroke="#4d5561" stroke-width="1"/>
+<text x="256" y="491" class="t">You tick</text>
+<text x="256" y="511" class="d">one change, some,</text>
+<text x="256" y="528" class="d">or all of them</text>
+<polyline points="432,506 468,506" fill="none" stroke="#6e7681" stroke-width="1"/>
+<polygon points="468,506 461.7,503.0 461.7,509.0" fill="#6e7681"/>
+<rect x="468" y="466" width="190" height="80" fill="none" stroke="#4d5561" stroke-width="1"/>
+<text x="482" y="491" class="t">The diff</text>
+<text x="482" y="511" class="d">what each would do to</text>
+<text x="482" y="528" class="d">your source, line by line</text>
+<polyline points="658,506 694,506" fill="none" stroke="#6e7681" stroke-width="1"/>
+<polygon points="694,506 687.7,503.0 687.7,509.0" fill="#6e7681"/>
+<rect x="694" y="466" width="190" height="80" fill="none" stroke="#4493f0" stroke-width="1.5"/>
+<text x="708" y="491" class="t">Your paper, changed</text>
+<text x="708" y="511" class="d">a download, or a pull</text>
+<text x="708" y="528" class="d">request on GitHub</text>
+</svg>

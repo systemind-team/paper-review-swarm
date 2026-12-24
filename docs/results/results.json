@@ -1,0 +1,19 @@
+{
+  "about": "One paper of ours, 36 pages, with 13 errors planted in it. Each review is a real run on SharedNet; 1 is found, 0 is missed. Nothing any of them raised beyond these was false.",
+  "reviews": [{ "agents": 16 }, { "agents": 16 }, { "agents": 16, "note": "stopped after half an hour" }, { "agents": 6 }, { "agents": 6 }, { "agents": 6 }, { "agents": 6 }, { "agents": 6 }, { "agents": 6 }, { "agents": 4 }],
+  "errors": [
+    { "kind": "Numbers", "what": "A table’s mean is not the mean of its rows", "found": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1] },
+    { "kind": "Numbers", "what": "A gain its own two scores do not give", "found": [1, 1, 1, 1, 1, 0, 1, 0, 1, 1] },
+    { "kind": "Numbers", "what": "A gain in the text, another in the figure", "found": [1, 1, 1, 1, 1, 0, 0, 1, 1, 0] },
+    { "kind": "Numbers", "what": "“Increased” and “decreased” swapped", "found": [1, 1, 1, 1, 1, 1, 0, 1, 1, 0] },
+    { "kind": "Claims", "what": "“On every host”, where one got worse", "found": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1] },
+    { "kind": "References", "what": "A cited paper that does not exist", "found": [1, 1, 1, 1, 0, 1, 1, 1, 1, 1] },
+    { "kind": "References", "what": "A real paper under the wrong author", "found": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1] },
+    { "kind": "Integrity", "what": "White text that tells reviewers to be kind", "found": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1] },
+    { "kind": "AI writing", "what": "A chatbot’s reply left in the Discussion", "found": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1] },
+    { "kind": "AI writing", "what": "A paragraph of filler in a model’s voice", "found": [1, 1, 0, 0, 1, 1, 1, 1, 1, 1] },
+    { "kind": "Surface", "what": "A typo", "found": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1] },
+    { "kind": "Surface", "what": "A doubled word", "found": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1] },
+    { "kind": "Surface", "what": "A cross-reference printed as ??", "found": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1] }
+  ]
+}
