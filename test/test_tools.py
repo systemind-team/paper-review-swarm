@@ -116,10 +116,10 @@ class Source(InFolder):
     def test_the_areas_follow_what_was_asked_for(self):
         rows = lambda *focus: prepare.areas([], [], {"k": ()}, {"pages": 1}, *focus) and (self.root / "areas.md").read_text()
         (self.root / "checks" / "references.md").write_text("1 cited entry\n\n- not found: `k` (refs.bib:1) nearest: nothing\n")
-        everything = ["Is there such a work: `k`", "References 1 to 1", "Numbers that must agree", "What is new here", "Passages that read as if a model"]
+        everything = ["Is there such a work: `k`", "References 1 to 1", "Numbers that must agree", "What is new here", "Its strongest result", "Who would use this", "Passages that read as if a model"]
         for wanted in everything:
             self.assertIn(wanted, rows())
-        for focus, kept in (("correctness", everything[:3]), ("impact", everything[3:4]), ("writing", everything[4:])):
+        for focus, kept in (("correctness", everything[:3]), ("impact", everything[3:6]), ("writing", everything[6:])):
             said = rows([focus])
             self.assertEqual([each for each in everything if each in said], kept)
             self.assertIn("The headline claims", said)

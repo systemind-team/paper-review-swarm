@@ -38,7 +38,10 @@ test("a review asked for less says so to the team, and one asked for everything 
   const paper = { source: parseSource("2610.00980")!, time: "1 hour" };
   assert.equal(paperGoal({ ...paper, focus: ["writing", "impact", "correctness"] }), paperGoal(paper));
   assert.equal(paperGoal({ ...paper, focus: [] }), paperGoal(paper));
+  // Impact is asked for in its own words: nothing wrong is needed for it, and only then.
+  assert.match(paperGoal({ ...paper, focus: ["impact"] }), /Impact is what a reader takes away/);
   const goal = paperGoal({ ...paper, budget: "5M", focus: ["correctness"] });
+  assert.doesNotMatch(goal, /Impact is what a reader takes away/);
   assert.match(goal, /--arxiv 2610\.00980 --focus correctness\n/);
   assert.match(goal, /Only this: whether what the paper says is right[^\n]*Correct no small errors\. Write no likely objections\./);
   assert.match(goal, /1 hour from the Room's opening and 5M tokens between its seats/);

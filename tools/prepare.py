@@ -597,7 +597,9 @@ def areas(files, floats, entries, about, focus=FOCI):
     whole = [
         (None, "The headline claims, against every table, figure and appendix", "the whole paper"),
         ("correctness", "Numbers that must agree across the paper", "the whole paper"),
-        ("impact", "What is new here, for whom, and whether the title, the abstract and the first figure show it", "the whole paper"),
+        ("impact", "Its strongest result: do the title, the abstract, the introduction and the first figure lead with it", "the whole paper"),
+        ("impact", "What is new here: is it told apart from the closest earlier work, by name, where a reader first meets it", "the introduction, the related work, a search"),
+        ("impact", "Who would use this and what would they do differently: does the paper say so", "the whole paper"),
         (None, "What the venue asks of a submission", "checks/pdf.md, checks/source.md"),
         ("writing", "The writing as a whole: does each section do its job", "the whole paper"),
         ("writing", "Passages that read as if a model wrote them, paragraph by paragraph", "the whole paper, checks/source.md"),
