@@ -18,12 +18,12 @@ paper.pdf (the PDF the authors compiled, or ours where they gave none), pages/ (
 text file a page), checks/ (one file a check, its summary first), areas.md, code/ with --code, and
 supplementary/ (its archives unpacked, each PDF's pages beside it in <name>.pages/).
 """
-import argparse, concurrent.futures, difflib, gzip, hashlib, io, json, os, platform, re, shutil, subprocess, sys, tarfile, time, urllib.error, urllib.parse, urllib.request, zipfile
+import argparse, concurrent.futures, difflib, fcntl, gzip, hashlib, io, json, os, platform, re, shutil, subprocess, sys, tarfile, time, urllib.error, urllib.parse, urllib.request, zipfile
 from pathlib import Path
 
 ROOT = Path.cwd()
 PAPER, PDF, PAGES, CHECKS, TOOLS = ROOT / "paper", ROOT / "paper.pdf", ROOT / "pages", ROOT / "checks", ROOT / ".tools"
-LOCK, DONE = ROOT / ".prepare.lock", ROOT / "checks" / "summary.md"
+LOCK, DONE = ROOT / ".preparing", ROOT / "checks" / "summary.md"
 AGENT = {"User-Agent": "paper-review-swarm/1 (+https://github.com/systemind-team/paper-review-swarm)"}
 SLUG = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}$")
 ARXIV = re.compile(r"^(?:\d{4}\.\d{4,5}|[a-z-]+(?:\.[A-Z]{2})?/\d{7})(?:v\d+)?$")
@@ -720,6 +720,16 @@ def prepare(options):
     (CHECKS / "summary.tmp").replace(DONE)
 
 
+def held():
+    """Whether somebody is preparing the paper now."""
+    with LOCK.open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return True
+    return False
+
+
 def main():
     parser = argparse.ArgumentParser()
     source = parser.add_mutually_exclusive_group(required=True)
@@ -728,6 +738,7 @@ def main():
     source.add_argument("--inputs", action="store_true")
     source.add_argument("--pdf-checks", action="store_true", help=argparse.SUPPRESS)
     source.add_argument("--build", help=argparse.SUPPRESS)
+    parser.add_argument("--alone", action="store_true", help=argparse.SUPPRESS)
     for name in ("--ref", "--main", "--code", "--venue"):
         parser.add_argument(name)
     parser.add_argument("--focus", type=lambda said: [item for item in FOCI if item in said.split(",")])
@@ -741,24 +752,26 @@ def main():
             return build(Path(options.build)) and None
         except Exception as error:
             return write("build.md", [f"The compile did not run here: {str(error)[:300]}. That is about this machine, not the paper."])
-    waited = 0
+    if options.alone:
+        # The lock is this process's own: the system lets it go when the process ends, however it ends.
+        with LOCK.open("w") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return None
+            return None if DONE.exists() else prepare(options)
+    waited = False
     while not DONE.exists():
-        try:
-            LOCK.mkdir()
-        except FileExistsError:
-            # Another seat is at it. One that died holding the lock is replaced after fifteen minutes.
-            if time.time() - LOCK.stat().st_mtime > 900:
-                shutil.rmtree(LOCK, ignore_errors=True)
-                continue
-            if waited == 0:
-                print("Another seat is preparing the paper; waiting for it.", flush=True)
-            waited += 1
-            time.sleep(3)
+        if held():
+            if not waited:
+                print("The paper is being prepared; waiting for it.", flush=True)
+            waited = True
+            time.sleep(1)
             continue
-        try:
-            prepare(options)
-        finally:
-            shutil.rmtree(LOCK, ignore_errors=True)
+        # A seat's turn may end while this runs, and takes its commands with it: the work is done by a process of its own.
+        alone = subprocess.run([sys.executable, str(Path(__file__).resolve()), *sys.argv[1:], "--alone"], stdin=subprocess.DEVNULL, capture_output=True, text=True, start_new_session=True)
+        if alone.returncode:
+            sys.exit(alone.stderr[-2000:].strip() or f"The preparation stopped with code {alone.returncode}.")
     print(read(DONE))
 
 
