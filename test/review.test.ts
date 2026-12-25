@@ -47,6 +47,8 @@ test("a review asked for less says so to the team, and one asked for everything 
   assert.match(goal, /1 hour from the Room's opening and 5M tokens between its seats/);
   assert.doesNotMatch(goal, /supplementary/i);
   assert.match(paperGoal({ ...paper, supplementary: true }), /Supplementary: the attached files named `supplementary-…`/);
+  // The brief and the tools refuse a change to a supplementary file, so the judge asks for none.
+  assert.match(paperGoal({ ...paper, supplementary: true }), /in the paper's own files has `edits` \(what changes in `supplementary\/` is said in `fix` alone\)/);
 });
 
 const good = { id: "F-01", severity: "high", kind: "error", category: "numbers", title: "A\u202e title", file: "paper/a.tex", line: 3, page: 1, quote: ["x"], summary: "s", consequence: "c", fix: "f", proof: { how: "h", output: "o" }, found_by: "codex-1", proved_by: "codex-2" };

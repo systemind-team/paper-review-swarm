@@ -193,7 +193,7 @@ Papers are rejected most for what cannot be proved: thin novelty, unclear signif
 ## Verification
 
 - [ ] \`${FINDINGS_FILE}\` is valid JSON with \`version\` 1, and \`${REPORT_FILE}\` is the report \`assemble.py\` wrote, with a section "Fix before you submit"
-- [ ] every finding whose change is words, a settled number, a bibliography entry or LaTeX has \`edits\`, and none of them invents a value or a result
+- [ ] every finding whose change is words, a settled number, a bibliography entry or LaTeX${supplementary ? " in the paper's own files" : ""} has \`edits\`${supplementary ? " (what changes in \`supplementary/\` is said in \`fix\` alone)" : ""}, and none of them invents a value or a result
 - [ ] every finding has a \`proof\` with how it was checked and what that showed, and was proved by another seat than the one that raised it
 - [ ] no finding is a matter of taste, asks for experiments that test no named claim, or asks for a caveat, hedge or limitation its evidence does not call for
 - [ ] there are at most ten suggestions; every \`ai-writing\` suggestion names at least three signs and gives a rewrite, and nothing says who or what wrote the text
