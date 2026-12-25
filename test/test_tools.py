@@ -1,4 +1,4 @@
-import io, json, os, subprocess, sys, tarfile, tempfile, unittest, zipfile
+import io, json, os, signal, subprocess, sys, tarfile, tempfile, time, unittest, zipfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -35,6 +35,66 @@ class InFolder(unittest.TestCase):
 
     def tearDown(self):
         self.folder.cleanup()
+
+
+class Turns(InFolder):
+    """Every seat gives the same command, and a seat's turn may end, and its commands with it, while one runs."""
+
+    def setUp(self):
+        super().setUp()
+        # The tool as it is, with a preparation that takes two seconds and fetches nothing.
+        slow = """def prepare(options):
+    with open("runs", "a") as runs:
+        runs.write(f"{os.getpid()}\\n")
+    time.sleep(2)
+    DONE.write_text("# Ready\\n")
+
+
+if __name__"""
+        self.tool = self.root / "prepare.py"
+        self.tool.write_text((TOOLS / "prepare.py").read_text().replace("if __name__", slow))
+        self.seats = []
+
+    def tearDown(self):
+        for seat in self.seats:
+            seat.kill()
+            seat.communicate()
+        super().tearDown()
+
+    def seat(self):
+        self.seats.append(subprocess.Popen([sys.executable, str(self.tool), "--inputs"], cwd=self.root, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True))
+        return self.seats[-1]
+
+    def started(self, times):
+        runs, end = self.root / "runs", time.time() + 20
+        while time.time() < end:
+            pids = runs.read_text().split() if runs.exists() else []
+            if len(pids) == times:
+                return int(pids[-1])
+            time.sleep(0.02)
+        self.fail(f"not prepared {times} times")
+
+    def test_the_preparation_outlives_the_turn_that_started_it(self):
+        first = self.seat()
+        self.started(1)
+        second = self.seat()
+        os.killpg(first.pid, signal.SIGKILL)
+        self.assertTrue(second.communicate(timeout=20)[0].endswith("# Ready\n\n"))
+        self.started(1)
+
+    def test_one_that_died_is_taken_over_at_once(self):
+        first = self.seat()
+        worker = self.started(1)
+        second = self.seat()
+        self.assertEqual(second.stdout.readline(), "The paper is being prepared; waiting for it.\n")
+        os.killpg(first.pid, signal.SIGKILL)
+        os.kill(worker, signal.SIGKILL)
+        self.assertEqual(second.communicate(timeout=10)[0], "# Ready\n\n")
+        self.started(2)
+
+    def test_what_stopped_it_is_said_to_whoever_asked(self):
+        asked = subprocess.run([sys.executable, str(TOOLS / "prepare.py"), "--inputs"], cwd=self.root, capture_output=True, text=True, timeout=20)
+        self.assertEqual((asked.returncode, asked.stderr), (1, "inputs/ holds no paper\n"))
 
 
 class Source(InFolder):
