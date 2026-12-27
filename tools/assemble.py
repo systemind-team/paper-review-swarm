@@ -325,7 +325,7 @@ def words(diff):
 
 
 def main():
-    wrong, findings, objections, questions = [], [], [], []
+    wrong, findings, objections, questions, asked = [], [], [], [], set()
     items = board()
     about = {}
     try:
@@ -349,6 +349,7 @@ def main():
             continue
         item, unmade = next((written[each] for each in [name, *(other for other, one in items.items() if one["in"] == name)] if each in written), (as_a_line(seen), []))
         if item["kind"] == "question":
+            asked.add(name)
             questions.append({"question": f"{item['title']}. {item['summary']}"[:600], "needs": item["fix"][:600]})
         else:
             # It is delivered though its change is not right yet.
@@ -412,7 +413,7 @@ def main():
     # What a page draws while the reviewers work: who found what and when, and what became of it.
     ended = {event["on"]: event.get("at") for event in events() if event.get("holds") is False}
     ended.update({name: round((ROOT / "findings" / f"{name}.json").stat().st_mtime) for name in done if (ROOT / "findings" / f"{name}.json").exists()})
-    seen = [{"id": event["add"], "by": event["by"], "at": event.get("at"), "text": event["text"][:200], "state": "joined" if (item := items[event["add"]])["in"] else "withdrawn" if item["withdrawn"] else "written" if event["add"] in done else "open", "settled": ended.get(event["add"])} for event in events() if "add" in event]
+    seen = [{"id": event["add"], "by": event["by"], "at": event.get("at"), "text": event["text"][:200], "state": "joined" if (item := items[event["add"]])["in"] else "withdrawn" if item["withdrawn"] else "written" if event["add"] in done | asked else "open", "settled": ended.get(event["add"])} for event in events() if "add" in event]
     # What `--final` finds not done yet, in the file too: whoever judges the review sees the files, not what a command printed.
     unfinished = None
     if "--final" in sys.argv:

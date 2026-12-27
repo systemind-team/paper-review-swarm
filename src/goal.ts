@@ -190,11 +190,11 @@ One that has more to give than a line holds, a change the authors can accept wit
 The review is finished when each of you expects to find no more that is worth the authors' time, and what was said on your findings has your answer. And:
 
 - [ ] \`deliverables/${FINDINGS_FILE}\` says \`"unfinished": []\`: \`python3 kit/tools/assemble.py --final\` writes it there, and \`${REPORT_FILE}\` beside it, when no line it prints is \`WRONG\` or \`OPEN\`. Nobody edits either by hand
-- [ ] every reviewer's view is in \`views/\`, and says what the paper stands or falls with
-- [ ] an expert could follow every finding without doing the work again
-- [ ] every finding above \`low\` whose change is words, a settled number, a bibliography entry or LaTeX${supplementary ? " in the paper's own files" : ""} has \`edits\`${supplementary ? " (what changes in `supplementary/` is said in `fix` alone)" : ""}, and none of them invents a value or a result
-- [ ] no finding is a matter of taste, asks for experiments that test no named claim, or asks for a hedge or a disclaimer; nothing says who or what wrote the text
+- [ ] \`views\` in \`${FINDINGS_FILE}\` has every reviewer's view, and each says what the paper stands or falls with
+- [ ] an expert could follow every finding from its page and its \`summary\` without doing the work again
+- [ ] every finding above \`low\` that names a source \`file\` of the paper and whose change there is words, a settled number, a bibliography entry or LaTeX has \`edits\`${supplementary ? " (what changes in `supplementary/` is said in `fix` alone)" : ""}, and none of them invents a value or a result
+- [ ] no finding is a matter of taste, asks for experiments that test no named claim, or asks for a hedge or a disclaimer, and none claims that a model wrote the paper's text
 - [ ] nothing gives a score or predicts whether the paper is accepted, and there are at most five objections
-- [ ] each claim on the board has a verdict and its reason, and one that does not hold names the findings that say why
+- [ ] each of the \`claims\` in \`${FINDINGS_FILE}\` has a verdict and its reason, and one that does not hold names the findings that say why, each by its \`suspect\`
 `;
 }

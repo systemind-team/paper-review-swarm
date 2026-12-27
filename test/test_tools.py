@@ -803,6 +803,7 @@ class Assemble(InFolder):
     def test_what_nobody_could_settle_is_left_as_a_question(self):
         code, said = self.run_it("--final", kind="question", title="The cited chapter may not say 80.3%", summary="It is not open here.", fix="The chapter itself.")
         self.assertEqual(self.delivered()["questions"], [{"question": "The cited chapter may not say 80.3%. It is not open here.", "needs": "The chapter itself."}], said)
+        self.assertNotIn("open", [line["state"] for line in self.delivered()["board"]])
         self.assertIn("*What would settle it:* The chapter itself.", (self.root / "deliverables" / "report.md").read_text())
 
     def test_what_an_agent_got_wrong_is_said_and_what_can_be_read_of_it_delivered(self):

@@ -48,7 +48,7 @@ test("a review asked for less says so to the team, and one asked for everything 
   assert.doesNotMatch(goal, /supplementary/i);
   assert.match(paperGoal({ ...paper, supplementary: true }), /Supplementary: the attached files named `supplementary-…`/);
   // The brief and the tools refuse a change to a supplementary file, so the judge asks for none.
-  assert.match(paperGoal({ ...paper, supplementary: true }), /in the paper's own files has `edits` \(what changes in `supplementary\/` is said in `fix` alone\)/);
+  assert.match(paperGoal({ ...paper, supplementary: true }), /names a source `file` of the paper and whose change there is words, a settled number, a bibliography entry or LaTeX has `edits` \(what changes in `supplementary\/` is said in `fix` alone\)/);
 });
 
 const good = { id: "F-01", severity: "high", kind: "error", category: "numbers", title: "A\u202e title", file: "paper/a.tex", line: 3, page: 1, quote: ["x"], summary: "s", consequence: "c", fix: "f", proof: { how: "h", output: "o" }, found_by: "codex-1", proved_by: "codex-2" };
@@ -190,6 +190,14 @@ test("a finding's edits stay inside the paper, or it has none", () => {
   assert.deepEqual(read([edit]), [{ ...edit, file: "s/a.tex" }]);
   for (const wrong of [{ file: "paper/../x" }, { file: "/etc/x.tex" }, { file: "paper/s/../../x.tex" }, { file: "paper/.github/workflows/a.md" }, { file: "paper/Makefile" }, { line: 0 }, { file: "paper/requirements.txt" }, { file: "paper/CLAUDE.md" }, { new: ["a\nb"] }, { new: ["a \u202e b"] }, { old: [], new: [] }, { new: "b" }]) assert.deepEqual(read([edit, { ...edit, ...wrong }]), [], JSON.stringify(wrong));
   assert.deepEqual(read(undefined), []);
+});
+
+test("whoever judges a review sees only its files, so no criterion is about anything else", () => {
+  for (const supplementary of [false, true]) {
+    const criteria = paperGoal({ source: { kind: "files", name: "a.zip" }, supplementary }).split("\n").filter((line) => line.startsWith("- [ ] "));
+    assert.equal(criteria.length, 7);
+    for (const line of criteria) assert.doesNotMatch(line, /`(?!deliverables\/|supplementary\/)[\w-]+\/|\bboard\b/);
+  }
 });
 
 test("a goal with a venue asks for that venue's own criteria", () => {
