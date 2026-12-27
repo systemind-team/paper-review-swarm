@@ -80,7 +80,7 @@ You can ask for impact, correctness or writing alone, add your supplementary fil
 
 Two rules shape what it says:
 
-- **It raises little.** A typo goes into the patch without a comment. A suggestion is kept only where a good co-author would stop, ten in a report at most. Finding little is a good result.
+- **Another agent checks what one finds.** What the paper already answers is dropped. What only one of them vouches for is marked, and so is what they disagree on. A typo goes into the patch without a comment.
 - **It does not make your paper defensive.** It asks for no caveat, hedge or extra experiment only because somebody might object. Where a claim is too strong, you get the strongest wording your evidence supports.
 
 On AI writing, it points at passages that read like a model's and gives a plainer version. It never says who wrote them and gives no percentage: detectors are often wrong, most of all about people writing in a second language.
@@ -90,13 +90,13 @@ On AI writing, it points at passages that read like a model's and gives a plaine
 <p>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/review-dark.svg">
-    <img src="docs/diagrams/review-light.svg" alt="How a review works, in three steps: agents read all of the paper and raise suspects; another agent takes the authors' side and proves or dismisses each one; you choose which changes to make." width="900">
+    <img src="docs/diagrams/review-light.svg" alt="How a review works, in three steps: each agent reads the whole paper alone and writes its own review; they check each other's; you choose which changes to make." width="900">
   </picture>
 </p>
 
-- [`tools/prepare.py`](tools/prepare.py) gets the source, compiles it, renders the pages, runs mechanical checks and cuts the paper into areas.
-- The agents divide the areas among themselves in one [SharedNet](https://www.sharednet.ai) Room. Nobody proves their own suspect.
-- [`tools/assemble.py`](tools/assemble.py) builds the report, and refuses a finding whose quote is not in the paper word for word.
+- [`tools/prepare.py`](tools/prepare.py) gets the source, compiles it, renders the pages, cuts the paper into areas and runs mechanical checks: statistics recomputed from what is printed ([`stats.py`](tools/stats.py)), pictures printed twice ([`pictures.py`](tools/pictures.py)), each cited work beside its own abstract ([`cited.py`](tools/cited.py)), small slips and things said to have been seen but shown nowhere ([`slips.py`](tools/slips.py)).
+- Each agent reads the whole paper alone and writes the review it would give as its only reader. Nobody is given a part or a role. Then they see each other's: they check, object, ask and change their minds on one board ([`tools/board.py`](tools/board.py)), in one [SharedNet](https://www.sharednet.ai) Room, and the report as it stands shows them what nobody has looked at and what one of them alone vouches for ([`tools/stands.py`](tools/stands.py)).
+- [`tools/assemble.py`](tools/assemble.py) builds the report, refuses a finding whose quote is not in the paper word for word, and says who found each thing and who checked it.
 
 ## Ways to run it
 

@@ -8,7 +8,7 @@ import { fits, type Edit, type Sources } from "./edits.ts";
  */
 export const SEVERITIES = ["critical", "high", "medium", "low"] as const;
 export type Severity = (typeof SEVERITIES)[number];
-export const CATEGORIES = ["writing", "ai-writing", "layout", "figure", "reference", "submission", "numbers", "code", "rerun", "theory", "citation", "novelty", "design", "impact", "integrity"] as const;
+export const CATEGORIES = ["writing", "ai-writing", "layout", "figure", "reference", "submission", "numbers", "code", "rerun", "theory", "citation", "novelty", "design", "impact", "integrity", "defensive"] as const;
 export type Category = (typeof CATEGORIES)[number] | "other";
 
 export type PaperFinding = {
@@ -29,11 +29,21 @@ export type PaperFinding = {
   proof: { how: string; output: string };
   /** The change itself, ready to make; empty where it takes the authors' own work. */
   edits: Edit[];
+  /** What the reviewers wrote on the board that led to it, as they wrote it. */
+  lines: Array<{ by: string; text: string }>;
   foundBy: string | null;
   provedBy: string | null;
 };
+/** A doubt nobody could settle with what was there, and what would. */
+export type Question = { question: string; needs: string };
+/** A claim the paper rests on, and whether what was checked carries it. `findings` are keys of the findings that say why not. */
+export const VERDICTS = ["holds", "partly", "fails"] as const;
+export type Claim = { claim: string; where: string; verdict: (typeof VERDICTS)[number]; because: string; findings: string[] };
 /** `criterion`: what the venue asks its reviewers to judge that this falls under. `advice`: what to do about it before submitting. */
 export type Objection = { objection: string; why: string; where: string; answer: string; criterion: string | null; advice: string | null };
+/** A line on the reviewers' board: who found what and when, in seconds since 1970, and what became of it and when. */
+export const STATES = ["open", "joined", "withdrawn", "written"] as const;
+export type BoardLine = { id: string; by: string; at: number; text: string; state: (typeof STATES)[number]; settled: number | null };
 export type PaperReview = {
   source: string;
   pages: number | null;
@@ -47,17 +57,21 @@ export type PaperReview = {
   corrections: Edit[];
   findings: PaperFinding[];
   objections: Objection[];
-  areas: Array<{ area: string; readers: string }>;
+  claims: Claim[];
+  questions: Question[];
+  areas: Array<{ area: string; readers: string; checked: string }>;
+  board: BoardLine[];
   /** Findings in the file that this reader could not read. */
   unread: number;
 };
 export type Parsed = { ok: true; review: PaperReview } | { ok: false; error: string };
 
-const MOST = { findings: 300, objections: 5, areas: 300, quote: 30, edits: 20, corrections: 2000 } as const;
+const MOST = { findings: 300, objections: 5, claims: 12, questions: 20, areas: 300, board: 2000, lines: 32, quote: 30, edits: 20, corrections: 2000 } as const;
 const record = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 const cut = (value: string, limit: number): string => [...value].slice(0, limit).join("");
 const block = (value: unknown, limit: number): string | null => (typeof value === "string" ? cut(value.replace(/\r\n?/g, "\n").replace(/[^\P{Cc}\n\t]|[\u2028\u2029\u202a-\u202e\u2066-\u2069]/gu, ""), limit).trimEnd() || null : null);
 const line = (value: unknown, limit: number): string | null => (typeof value === "string" ? cut(value.replace(/[\p{Cc}\u2028\u2029]/gu, " ").replace(/[\u202a-\u202e\u2066-\u2069]/g, "").replace(/\s+/g, " ").trim(), limit) || null : null);
+const when = (value: unknown): number | null => (typeof value === "number" && Number.isSafeInteger(value) && value > 0 && value < 1e11 ? value : null);
 const count = (value: unknown): number | null => (typeof value === "number" && Number.isSafeInteger(value) && value >= 0 && value <= 1_000_000 ? value : null);
 
 /** What an edit may touch: the paper's own text. Never a build file, a script or a hidden folder, since the edits may become a pull request. */
@@ -119,6 +133,10 @@ function finding(value: unknown): PaperFinding | null {
     fix,
     proof: { how, output },
     edits: edits(value.edits, MOST.edits),
+    lines: (Array.isArray(value.lines) ? value.lines : []).slice(0, MOST.lines).flatMap((item) => {
+      const [by, text] = record(item) ? [line(item.by, 40), line(item.text, 1500)] : [];
+      return by && text ? [{ by, text }] : [];
+    }),
     foundBy: line(value.found_by, 40),
     provedBy: line(value.proved_by, 40),
   };
@@ -158,7 +176,22 @@ export function parsePaperFindings(text: string): Parsed {
         const [objection, why, where, answer] = [line(item.objection, 1000), line(item.why, 1000), line(item.where, 200), line(item.answer, 1000)];
         return objection && why && where && answer ? [{ objection, why, where, answer, criterion: line(item.criterion, 300), advice: line(item.advice, 1000) }] : [];
       }),
-      areas: (Array.isArray(value.areas) ? value.areas : []).slice(0, MOST.areas).flatMap((item) => (record(item) && line(item.area, 200) ? [{ area: line(item.area, 200)!, readers: line(item.readers, 200) ?? "" }] : [])),
+      claims: (Array.isArray(value.claims) ? value.claims : []).slice(0, MOST.claims).flatMap((item) => {
+        if (!record(item)) return [];
+        const [claim, where, because, verdict] = [line(item.claim, 300), line(item.where, 200), line(item.because, 600), VERDICTS.find((each) => each === item.verdict)];
+        const named = Array.isArray(item.findings) ? findings.filter((held) => (item.findings as unknown[]).includes(held.key)).map((held) => held.key) : [];
+        return claim && where && because && verdict ? [{ claim, where, verdict, because, findings: named }] : [];
+      }),
+      questions: (Array.isArray(value.questions) ? value.questions : []).slice(0, MOST.questions).flatMap((item) => {
+        const [question, needs] = record(item) ? [line(item.question, 600), line(item.needs, 600)] : [];
+        return question && needs ? [{ question, needs }] : [];
+      }),
+      areas: (Array.isArray(value.areas) ? value.areas : []).slice(0, MOST.areas).flatMap((item) => (record(item) && line(item.area, 200) ? [{ area: line(item.area, 200)!, readers: line(item.readers, 200) ?? "", checked: line(item.checked, 400) ?? "" }] : [])),
+      board: (Array.isArray(value.board) ? value.board : []).slice(0, MOST.board).flatMap((item) => {
+        if (!record(item) || typeof item.id !== "string" || !SUSPECT.test(item.id)) return [];
+        const [by, at, text, state] = [line(item.by, 40), when(item.at), line(item.text, 200), STATES.find((each) => each === item.state)];
+        return by && at && text && state ? [{ id: item.id, by, at, text, state, settled: when(item.settled) }] : [];
+      }),
       unread: value.findings.length - findings.length,
     },
   };

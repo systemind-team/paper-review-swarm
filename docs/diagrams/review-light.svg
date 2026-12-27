@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 564" width="900" height="564" role="img" aria-labelledby="title desc">
 <title id="title">How a review works</title>
-<desc id="desc">Read all of it: your paper from arXiv, GitHub, Overleaf or a PDF; prepare.py compiles it, renders the pages and runs the checks; agents claim a section, a table or a figure, read it and take the next; they raise suspects with the line. Prove each suspect: another agent takes the authors' side and looks for the answer in the paper, and a suspect the paper answers is dismissed with the reason; the others get evidence, a script, a record or the cited paper's own words, then the change itself; assemble.py refuses a quote that is not in the paper. Change what you choose: report.md and findings.json, the worst first; you tick one change, some or all; you see each diff; you download the changed paper or open a pull request.</desc>
+<desc id="desc">Read all of it: your paper from arXiv, GitHub, Overleaf or a PDF; prepare.py compiles it, renders the pages and runs the checks; each agent reads the whole paper alone and writes its own review. Check each other: another agent goes to the place and sees for itself; what is not so is withdrawn or stands as disputed; what is so gets its evidence and its change, and assemble.py refuses a quote that is not in the paper. Change what you choose: a report with the worst first; you tick one change, some or all of them; the diff shows what each would do to your source; your paper, changed.</desc>
 <style>
 text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif; }
 .m { font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace; }
@@ -27,26 +27,26 @@ text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", 
 <polyline points="432,78 468,78" fill="none" stroke="#8c959f" stroke-width="1"/>
 <polygon points="468,78 461.7,75.0 461.7,81.0" fill="#8c959f"/>
 <rect x="468" y="38" width="190" height="80" fill="none" stroke="#aab2bb" stroke-width="1"/>
-<text x="482" y="63" class="t">Agents read</text>
-<text x="482" y="83" class="d">claim a section, a table,</text>
-<text x="482" y="100" class="d">a figure; take the next</text>
+<text x="482" y="63" class="t">Each agent reads</text>
+<text x="482" y="83" class="d">the whole paper, alone,</text>
+<text x="482" y="100" class="d">before it sees the others</text>
 <polyline points="658,78 694,78" fill="none" stroke="#8c959f" stroke-width="1"/>
 <polygon points="694,78 687.7,75.0 687.7,81.0" fill="#8c959f"/>
 <rect x="694" y="38" width="190" height="80" fill="none" stroke="#aab2bb" stroke-width="1"/>
-<text x="708" y="63" class="t">Suspects</text>
-<text x="708" y="83" class="d">what is wrong, at</text>
-<text x="708" y="100" class="d">which line</text>
+<text x="708" y="63" class="t">Its own review</text>
+<text x="708" y="83" class="d">what is wrong, where, why,</text>
+<text x="708" y="100" class="d">and what puts it right</text>
 <polyline points="450,135 450,172" fill="none" stroke="#8c959f" stroke-width="1"/>
 <polygon points="450,172 453.0,165.7 447.0,165.7" fill="#8c959f"/>
 <rect x="0.5" y="172.5" width="899" height="216" fill="none" stroke="#e1e4e8" stroke-width="1"/>
-<text x="16" y="196" class="f">2 · Prove each suspect</text>
+<text x="16" y="196" class="f">2 · Check each other</text>
 <rect x="16" y="210" width="190" height="80" fill="none" stroke="#aab2bb" stroke-width="1"/>
 <text x="30" y="235" class="t">Another agent</text>
-<text x="30" y="255" class="d">takes the authors' side</text>
-<text x="30" y="272" class="d">and looks for the answer</text>
+<text x="30" y="255" class="d">goes to the place and</text>
+<text x="30" y="272" class="d">sees for itself</text>
 <polyline points="206,250 242,250" fill="none" stroke="#8c959f" stroke-width="1"/>
 <polygon points="242,250 235.7,247.0 235.7,253.0" fill="#8c959f"/>
-<text x="224" y="243" class="l" text-anchor="middle">none</text>
+<text x="224" y="243" class="l" text-anchor="middle">holds</text>
 <rect x="242" y="210" width="190" height="80" fill="none" stroke="#aab2bb" stroke-width="1"/>
 <text x="256" y="235" class="t">Evidence</text>
 <text x="256" y="255" class="d">a script, a record, the</text>
@@ -65,9 +65,9 @@ text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", 
 <text x="708" y="272" class="d">not in the paper</text>
 <polyline points="111,290 111,324" fill="none" stroke="#8c959f" stroke-width="1" stroke-dasharray="4 3"/>
 <polygon points="111,324 114.0,317.7 108.0,317.7" fill="#8c959f"/>
-<text x="121" y="311" class="l">the paper answers it</text>
+<text x="121" y="311" class="l">does not hold</text>
 <rect x="16" y="324" width="190" height="50" fill="none" stroke="#aab2bb" stroke-width="1" stroke-dasharray="4 3"/>
-<text x="30" y="352.5" class="t a">Dismissed, reason given</text>
+<text x="30" y="352.5" class="t a">Withdrawn, or disputed</text>
 <polyline points="450,389 450,428" fill="none" stroke="#8c959f" stroke-width="1"/>
 <polygon points="450,428 453.0,421.7 447.0,421.7" fill="#8c959f"/>
 <rect x="0.5" y="428.5" width="899" height="134" fill="none" stroke="#e1e4e8" stroke-width="1"/>
