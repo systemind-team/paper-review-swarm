@@ -79,21 +79,21 @@ function review(c) {
   row(38, [
     { title: "Your paper", lines: ["arXiv, GitHub, Overleaf", "or a PDF; any supplement"] },
     { title: "prepare.py", mono: true, lines: ["compiles it, renders the", "pages, runs the checks"] },
-    { title: "Agents read", lines: ["claim a section, a table,", "a figure; take the next"] },
-    { title: "Suspects", lines: ["what is wrong, at", "which line"] },
+    { title: "Each agent reads", lines: ["the whole paper, alone,", "before it sees the others"] },
+    { title: "Its own review", lines: ["what is wrong, where, why,", "and what puts it right"] },
   ]);
   out.push(arrow(c, [[450, 135], [450, 172]]));
 
-  out.push(frame(c, { y: 172, h: 216, title: "2 · Prove each suspect" }));
+  out.push(frame(c, { y: 172, h: 216, title: "2 · Check each other" }));
   row(210, [
-    { title: "Another agent", lines: ["takes the authors' side", "and looks for the answer"], next: "none" },
+    { title: "Another agent", lines: ["goes to the place and", "sees for itself"], next: "holds" },
     { title: "Evidence", lines: ["a script, a record, the", "cited paper's own words"] },
     { title: "The change", lines: ["the new words or number,", "in your own voice"] },
     { title: "assemble.py", mono: true, lines: ["refuses a quote that is", "not in the paper"] },
   ]);
   const x = col(0) + W / 2;
-  out.push(arrow(c, [[x, 210 + H], [x, 210 + H + 34]], { dashed: true, label: "the paper answers it", at: [x + 10, 210 + H + 21] }));
-  out.push(box(c, { x: col(0), y: 210 + H + 34, w: W, h: 50, kind: "aside", title: "Dismissed, reason given" }));
+  out.push(arrow(c, [[x, 210 + H], [x, 210 + H + 34]], { dashed: true, label: "does not hold", at: [x + 10, 210 + H + 21] }));
+  out.push(box(c, { x: col(0), y: 210 + H + 34, w: W, h: 50, kind: "aside", title: "Withdrawn, or disputed" }));
   out.push(arrow(c, [[450, 389], [450, 428]]));
 
   out.push(frame(c, { y: 428, h: 134, title: "3 · Change what you choose" }));
@@ -104,7 +104,7 @@ function review(c) {
     { title: "Your paper, changed", kind: "result", lines: ["a download, or a pull", "request on GitHub"] },
   ]);
   return page(c, 900, 564, "How a review works",
-    "Read all of it: your paper from arXiv, GitHub, Overleaf or a PDF; prepare.py compiles it, renders the pages and runs the checks; agents claim a section, a table or a figure, read it and take the next; they raise suspects with the line. Prove each suspect: another agent takes the authors' side and looks for the answer in the paper, and a suspect the paper answers is dismissed with the reason; the others get evidence, a script, a record or the cited paper's own words, then the change itself; assemble.py refuses a quote that is not in the paper. Change what you choose: report.md and findings.json, the worst first; you tick one change, some or all; you see each diff; you download the changed paper or open a pull request.",
+    "Read all of it: your paper from arXiv, GitHub, Overleaf or a PDF; prepare.py compiles it, renders the pages and runs the checks; each agent reads the whole paper alone and writes its own review. Check each other: another agent goes to the place and sees for itself; what is not so is withdrawn or stands as disputed; what is so gets its evidence and its change, and assemble.py refuses a quote that is not in the paper. Change what you choose: a report with the worst first; you tick one change, some or all of them; the diff shows what each would do to your source; your paper, changed.",
     out.join("\n"));
 }
 

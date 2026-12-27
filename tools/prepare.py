@@ -18,7 +18,7 @@ paper.pdf (the PDF the authors compiled, or ours where they gave none), pages/ (
 text file a page), checks/ (one file a check, its summary first), areas.md, code/ with --code, and
 supplementary/ (its archives unpacked, each PDF's pages beside it in <name>.pages/).
 """
-import argparse, concurrent.futures, difflib, fcntl, gzip, hashlib, io, json, os, platform, re, shutil, subprocess, sys, tarfile, time, urllib.error, urllib.parse, urllib.request, zipfile
+import argparse, concurrent.futures, difflib, fcntl, gzip, hashlib, html, io, json, os, platform, re, shutil, subprocess, sys, tarfile, threading, time, unicodedata, urllib.error, urllib.parse, urllib.request, zipfile
 from pathlib import Path
 
 ROOT = Path.cwd()
@@ -52,6 +52,16 @@ def run(*command, cwd=None, seconds=300, env=None):
 
 def write(name, lines):
     (CHECKS / name).write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
+
+
+def doubt(check, rows):
+    """What the scripts found to look at, in one place."""
+    ledger = CHECKS / "leads.md"
+    before = read(ledger) if ledger.exists() else ""
+    lines = [f"- {check}-{number}: {row}\n" for number, row in enumerate(rows, 1) if f"- {check}-{number}: " not in before]
+    if lines:
+        with ledger.open("a", encoding="utf-8") as end:
+            end.write(("" if not before or before.endswith("\n") else "\n") + "".join(lines))
 
 
 def read(path):
@@ -262,12 +272,12 @@ def tectonic():
 
 
 def pdf_python():
-    """A python with pdfplumber and pypdfium2, which this file runs again under for the PDF checks."""
+    """A python with pdfplumber, pypdfium2 and numpy, which this file runs again under for the PDF checks."""
     python = TOOLS / "venv" / "bin" / "python"
     if python.exists():
         return python
     uv = fetch_tool("uv", f"https://github.com/astral-sh/uv/releases/download/{UV}/uv-{triple()}.tar.gz", "uv")
-    for command in ((uv, "venv", "--quiet", "--python", sys.executable, TOOLS / "venv"), (uv, "pip", "install", "--quiet", "--python", python, "pdfplumber==0.11.8", "pypdfium2==5.1.0", "pillow")):
+    for command in ((uv, "venv", "--quiet", "--python", sys.executable, TOOLS / "venv"), (uv, "pip", "install", "--quiet", "--python", python, "pdfplumber==0.11.8", "pypdfium2==5.1.0", "pillow", "numpy")):
         code, said = run(*command, seconds=300)
         if code:
             raise RuntimeError(said[-300:])
@@ -364,6 +374,8 @@ def source_checks(files, main):
 
 def norm(text):
     text = re.sub(r"\\[A-Za-z]+\s*|\\.", "", text)
+    # An accent may be a letter's own, a mark after it, or a sign a PDF prints beside it: the letters are what is compared.
+    text = re.sub(r"[\u0300-\u036f\u00a8\u00b4\u00b8\u02c6-\u02dd`]", "", unicodedata.normalize("NFKD", re.sub(r"\s?[\u00a8\u00b4\u02c6-\u02dd]\s?", "", text)))
     return re.sub(r"[^a-z0-9]+", " ", text.lower()).strip()
 
 
@@ -387,14 +399,21 @@ def bibliography(files, main):
     return entries
 
 
-CITED_ARXIV = re.compile(r"(?i)(?:arxiv[:\s./]*(?:abs/|preprint\s*arxiv:)?|eprint\s*=\s*[{\"])\s*(\d{4}\.\d{4,5})")
+CITED_ARXIV = re.compile(r"(?i)(?:arxiv[:\s./]*(?:abs/|preprint\s*arxiv:)?|eprint\s*=\s*[{\"])\s*(\d{4}\.\d{4,5}|(?:astro-ph|cond-mat|gr-qc|hep-(?:ex|lat|ph|th)|math-ph|nlin|nucl-(?:ex|th)|physics|quant-ph|math|cs|q-bio)(?:\.[a-z]{2})?/\d{7})")
+DOI_OR_ADDRESS = re.compile(r"(?i)\b10\.\d{4,9}/\S+|https?://\S+|arxiv\S*\s*\S+")
+# A public index takes one question at a time from those who do not say who they are, and one a second.
+TURNS = {"api.openalex.org": threading.Semaphore(4)}
 
 
 def polite(url, tries=3):
-    """One question to a service, asked again where it says to slow down."""
+    """One question to a service, after the last one to it is answered, and asked again where it says to slow down."""
+    turn = TURNS.setdefault(urllib.parse.urlsplit(url).netloc, threading.Lock())
     for left in range(tries - 1, -1, -1):
         try:
-            return get(url, 25, 4_000_000)
+            with turn:
+                answer = get(url, 25, 4_000_000)
+                time.sleep(0.5)
+                return answer
         except (urllib.error.URLError, TimeoutError, OSError) as error:
             if not left or (isinstance(error, urllib.error.HTTPError) and error.code not in (429, 500, 502, 503)):
                 raise
@@ -404,50 +423,73 @@ def polite(url, tries=3):
 def arxiv_titles(entries):
     """arXiv's title and first authors' families for every arXiv id the entries name, asked in one question a hundred, as arXiv asks."""
     ids = sorted({match[1] for _, text in entries if (match := CITED_ARXIV.search(text))})
-    titles = {}
-    for start in range(0, len(ids), 100):
+    titles, asked = {}, [ids[start:start + 100] for start in range(0, len(ids), 100)]
+    while asked:
+        some = asked.pop()
         try:
-            page = polite(f"https://export.arxiv.org/api/query?max_results=100&id_list={','.join(ids[start:start + 100])}").decode("utf-8", "replace")
-        except Exception:
+            page = polite(f"https://export.arxiv.org/api/query?max_results=100&id_list={','.join(some)}").decode("utf-8", "replace")
+        except Exception as error:
+            # One number that is no arXiv number, and arXiv answers for none of them.
+            if isinstance(error, urllib.error.HTTPError) and error.code == 400 and len(some) > 1:
+                asked += [some[:len(some) // 2], some[len(some) // 2:]]
             continue
         for entry in re.findall(r"<entry>(.*?)</entry>", page, re.S):
-            named, title = re.search(r"/abs/(\d{4}\.\d{4,5})", entry), re.search(r"<title>(.*?)</title>", entry, re.S)
+            named, title, about = re.search(r"/abs/(\d{4}\.\d{4,5}|[\w.-]+/\d{7})", entry), re.search(r"<title>(.*?)</title>", entry, re.S), re.search(r"<summary>(.*?)</summary>", entry, re.S)
             if named and title:
-                titles[named[1]] = (re.sub(r"\s+", " ", title[1]).strip(), [name.split()[-1] for name in re.findall(r"<name>\s*([^<]+?)\s*</name>", entry)][:3])
+                titles[named[1]] = (re.sub(r"\s+", " ", title[1]).strip(), [name.split()[-1] for name in re.findall(r"<name>\s*([^<]+?)\s*</name>", entry)], html.unescape(re.sub(r"\s+", " ", about[1])).strip() if about else "")
     return titles
 
 
-def look_up(entry, titles):
-    """What public records say of one entry: (verdict, detail). Only the entry's own words are sent."""
+def title_in(text):
+    """The title an entry marks as one."""
+    field = re.search(r"(?is)\btitle\s*=\s*[{\"](.+?)[}\"]\s*,?\s*(?:\n|$|\w+\s*=)", text) or re.search(r"“([^”]{12,300}?),?”|\"([^\"]{12,300}?),?\"", text)
+    return (field[1] or field[field.lastindex]) if field else None
+
+
+def look_up(entry, titles, records=None):
+    """What public records say of one entry: (verdict, detail). Only the entry's own words are sent. With `records`, OpenAlex's for many entries, nothing is asked, and only a work that is found is told."""
     text = entry[1]
-    field = re.search(r"(?is)\btitle\s*=\s*[{\"](.+?)[}\"]\s*,?\s*(?:\n|$|\w+\s*=)", text)
-    wanted = norm(field[1]) if field else norm(text)
+    title_of = title_in(text)
+    field = title_of is not None
+    wanted = norm(title_of) if field else norm(text)
     whole = norm(text)
+    letters = whole.replace(" ", "")
+    names = lambda family: norm(family).replace(" ", "") in letters
     arxiv = CITED_ARXIV.search(text)
+    # An entry that says “et al.” names its first author only.
+    named = 1 if re.search(r"(?i)\bet\s+al\b|\band\s+others\b", text) else 3
     seen = []
 
     def same(title):
         title = norm(title)
-        return len(title) > 8 and (title in whole or (field is not None and difflib.SequenceMatcher(None, title, wanted).ratio() > 0.9))
+        # A printed list breaks words at its line ends: the letters are compared, not the spaces.
+        return len(title) > 8 and (title.replace(" ", "") in letters or (field and difflib.SequenceMatcher(None, title, wanted).ratio() > 0.9))
 
     if arxiv and arxiv[1] in titles:
-        title, authors = titles[arxiv[1]]
+        title, authors = titles[arxiv[1]][:2]
+        # Physics and astronomy lists often print no title: there an author has to do.
+        untitled = not field and "title" not in text.lower()
+        if untitled and any(map(names, authors)):
+            return "found", f"arXiv {arxiv[1]}"
         if not same(title):
             return "differs", f"arXiv {arxiv[1]} is “{title[:140]}”"
-        strange = [family for family in authors if norm(family) not in whole]
-        return ("differs", f"arXiv {arxiv[1]} is by {', '.join(authors)} and more: the entry does not name {', '.join(strange)}") if strange else ("found", f"arXiv {arxiv[1]}")
-    query = urllib.parse.quote((re.sub(r"[{}\\]", "", field[1]) if field else re.sub(r"\\[A-Za-z]+|[{}~]", " ", text)).replace("\n", " ")[:300])
-    services = (("DBLP", f"https://dblp.org/search/publ/api?q={query}&format=json&h=3"), ("Crossref", f"https://api.crossref.org/works?query.bibliographic={query}&rows=3&select=title,author,issued,container-title,DOI"))
+        strange = [family for family in authors[:named] if not names(family)]
+        return ("differs", f"arXiv {arxiv[1]} is by {', '.join(authors[:3])} and more: the entry does not name {', '.join(strange)}") if strange else ("found", f"arXiv {arxiv[1]}")
+    query = urllib.parse.quote((re.sub(r"[{}\\]", "", title_of) if field else re.sub(r"\\[A-Za-z]+|[{}~]", " ", text)).replace("\n", " ")[:300])
+    year = re.search(r"\b(?:19|20)\d\d\b", text) if not field else None
+    between = f"&filter=from-pub-date:{int(year[0]) - 1},until-pub-date:{int(year[0]) + 1}" if year else ""
+    services = (("DBLP", f"https://dblp.org/search/publ/api?q={query}&format=json&h=3"), ("Crossref", f"https://api.crossref.org/works?query.bibliographic={query}{between}&rows=3&select=title,author,issued,container-title,DOI,volume,page,article-number"))
     silent, other = [f"arXiv {arxiv[1]}"] if arxiv else [], None
-    for name, url in services if field else services[1:]:
+    for name, url in [("OpenAlex", None)] if records is not None else services if field else services[1:]:
         try:
-            records = RECORDS[name](json.loads(polite(url, 2)))
+            told = records if url is None else RECORDS[name](json.loads(polite(url, 2)))
         except Exception:
             silent.append(name)
             continue
-        for title, authors, year, venue, doi in records:
-            if same(title):
-                strange = [family for family in authors[:3] if norm(family) not in whole]
+        for title, authors, year, venue, doi, *where in told:
+            printed = not field and where and all(where) and authors and names(authors[0]) and all(re.search(rf"\b{re.escape(part)}\b", text) for part in (year, *where))
+            if same(title) or printed or (doi and doi.lower() in text.lower()):
+                strange = [family for family in authors[:named] if not names(family)]
                 if strange:
                     # Two works may share a title: the authors' own is looked for in every record first.
                     other = other or f"{name}: same title, but by {', '.join(authors[:4])} ({year}, {venue}) {doi}"
@@ -462,6 +504,43 @@ def look_up(entry, titles):
     return ("not asked", f"no answer from {', '.join(silent)}; {near}") if silent else ("not found", near)
 
 
+def openalex(answer):
+    # A work may stand there more than once: the one with an abstract first.
+    for work in sorted(answer["results"], key=lambda work: not work.get("abstract_inverted_index")):
+        where, venue = work.get("biblio") or {}, ((work.get("primary_location") or {}).get("source") or {}).get("display_name")
+        people = [((each.get("author") or {}).get("display_name") or "").split() for each in work.get("authorships") or []]
+        yield work.get("title") or "", [name[-1] for name in people if name], str(work.get("publication_year") or ""), venue or "", (work.get("doi") or "").split("doi.org/", 1)[-1], where.get("volume") or "", where.get("first_page") or ""
+
+
+def at_once(entries, titles):
+    """key → (verdict, detail) of the works OpenAlex has, asked for by title, fifteen in a question, and by volume and page where a list prints no titles."""
+    ask = lambda **words: list(openalex(json.loads(polite("https://api.openalex.org/works?" + urllib.parse.urlencode({**words, "select": "doi,title,publication_year,authorships,biblio,primary_location,abstract_inverted_index", "per-page": "100"})))))
+    named, placed = {}, {}
+    for key, (_, text) in entries.items():
+        plain = re.sub(r"\\[A-Za-z]+|[{}~\\]", " ", text)
+        # Where no title is marked, the longest run of plain words between two marks is it, or a part of it.
+        title = title_in(text) or max(re.split(r"[.?!,;]\s+|\(\d{4}[a-z]?\)", plain), key=lambda part: len(re.findall(r"\b[a-z]{3,}\b", part)))
+        words = re.findall(r"[^\W_]+(?:-[^\W_]+)*", re.sub(r"[{}$\\]", "", title))[:14]
+        year = re.findall(r"\b(?:19|20)\d\d\b", CITED_ARXIV.sub(" ", text))
+        place = re.search(r"(?<![\w.])([A-Z]?\d{1,4})\s*(?:\(\d+\)|,\s*(?:no\.?|issue)\s*\d+)?\s*[,:;]\s*(?:pp?\.?\s*|id\.?\s*)?([A-Z]{0,2}\d{1,7})(?![\w.]\d)", re.sub(r"\b(?:19|20)\d\d\b[a-z]?(?=\s*[,;.)])", " ", DOI_OR_ADDRESS.sub(" ", plain)))
+        if len(words) >= 3 and len(re.findall(r"\b[a-z]{3,}\b", title)) >= 2 and not re.search(r"\bet al\b", title):
+            named[key] = " ".join(words)
+        elif year and place:
+            placed[key] = f"biblio.volume:{place[1]},biblio.first_page:{place[2]},publication_year:{year[-1]}"
+    asked = [([*named][start:start + 15], None) for start in range(0, len(named), 15)] + [([key], place) for key, place in placed.items()]
+
+    def answer(keys, place):
+        records = ask(filter=place or "title.search:(" + " OR ".join(f'"{named[key]}"' for key in keys) + ")")
+        return {key: found for key in keys if (found := look_up(entries[key], titles, records))[0] == "found"}
+
+    found = {}
+    with concurrent.futures.ThreadPoolExecutor(4) as pool:
+        for done in concurrent.futures.as_completed([pool.submit(answer, *each) for each in asked]):
+            # A service that does not answer costs nothing: each work is looked up by itself afterwards.
+            found.update({} if done.exception() else done.result())
+    return found
+
+
 def dblp(answer):
     for hit in answer["result"]["hits"].get("hit", []):
         info = hit["info"]
@@ -473,21 +552,42 @@ def dblp(answer):
 def crossref(answer):
     for item in answer["message"]["items"]:
         year = ((item.get("issued") or {}).get("date-parts") or [[""]])[0][0]
-        yield (item.get("title") or [""])[0], [author["family"] for author in item.get("author", []) if author.get("family")], str(year), (item.get("container-title") or [""])[0], item.get("DOI", "")
+        yield (item.get("title") or [""])[0], [author["family"] for author in item.get("author", []) if author.get("family")], str(year), (item.get("container-title") or [""])[0], item.get("DOI", ""), item.get("volume", ""), (item.get("page") or item.get("article-number") or "").split("-")[0]
 
 
 RECORDS = {"DBLP": dblp, "Crossref": crossref}
 
 
-def reference_checks(entries, cites):
+def reference_checks(entries, cites, spoken=None, add=lambda rows: None):
+    """references.md and cited-N.md; `add` gets the areas each is, those that are ready at once before the slow ones."""
     keys = [key for key in entries if key in cites or "*" in cites] or list(entries)
     missing = [key for key in cites if key not in entries and key != "*"]
     started, results = time.time(), {}
     titles = arxiv_titles([entries[key] for key in keys])
+    import cited
+    files, notes = 0, []
+
+    def beside(keys, results, bare):
+        nonlocal files
+        texts, told = cited.gather({key: entries[key] for key in keys}, results, spoken or {}, titles, CITED_ARXIV, lambda url: polite(url, 1), bare)
+        for number, text in enumerate(texts, files + 1):
+            write(f"cited-{number}.md", [text])
+        add([("Is it so: what the paper says of these works, beside their own abstracts", f"checks/cited-{number}.md") for number in range(files + 1, files + len(texts) + 1)])
+        files += len(texts)
+        notes.extend(f"{place[1]} — What is cited may be of another kind: {note[1]}" for text in texts for work in text.split("\n\n## ") if (note := re.search(r"(?m)^Note: (.+)$", work)) and (place := re.search(r"(?m)^- (\S+) “", work)))
+        doubt("check-3", notes)
+        return told
+
+    told = beside(keys, {}, False)
+    results.update(at_once({key: entries[key] for key in keys if key not in told}, titles))
+    told |= beside([key for key in keys if key not in told], results, False)
+    add([(f"References {start + 1} to {min(start + 40, len(keys))}", "checks/references.md") for start in range(0, len(keys), 40)])
+    # What a sentence says of one work can be checked against it; a work in a row of six is looked up last.
+    alone = cited.alone(spoken or {})
     pool = concurrent.futures.ThreadPoolExecutor(4)
-    waiting = {pool.submit(look_up, entries[key], titles): key for key in keys[:250]}
+    waiting = {pool.submit(look_up, entries[key], titles): key for key in sorted(keys, key=lambda key: key not in alone)[:250] if key not in results}
     try:
-        for done in concurrent.futures.as_completed(waiting, timeout=90):
+        for done in concurrent.futures.as_completed(waiting, timeout=300):
             results[waiting[done]] = done.result() if not done.exception() else ("not asked", str(done.exception())[:80])
     except concurrent.futures.TimeoutError:
         pass
@@ -500,7 +600,34 @@ def reference_checks(entries, cites):
     lines += [f"- no entry for `{key}`, cited at {cites[key]}" for key in missing if entries]
     for verdict, said in (("differs", "differs"), ("not found", "not found"), ("not asked", "not looked up")):
         lines += [f"- {said}: `{key}` ({entries[key][0]}) {results[key][1]}" for key in keys if results[key][0] == verdict]
+    beside([key for key in keys if key not in told], results, True)
+    # One line of a long list is easily passed over: a work no service vouched for is a question of its own, and somebody answers it.
+    unknown = [f"`{key}`" for verdict in ("not found", "not asked") for key in keys if results[key][0] == verdict]
+    most = max(3, -(-len(unknown) // 10))
+    add([(f"Is there such a work: {', '.join(unknown[start:start + most])}", "checks/references.md") for start in range(0, len(unknown), most)])
+    # Last: while this file says that it is still being made, nobody takes the review for finished.
     write("references.md", lines)
+
+
+def add_areas(rows):
+    with (ROOT / ".areas.lock").open("w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        with (ROOT / "areas.md").open("a", encoding="utf-8") as table:
+            table.write("".join(f"| {title.replace('|', '/')} | {where} |  |  |\n" for title, where in rows))
+
+
+def references(main):
+    """In a process of its own, while the team reads: the references looked up, and what there is to read of them added to areas.md."""
+    import cited
+    if main:
+        files = tex_tree(main)
+        entries, cites, said = bibliography(files, main), source_checks(files, main)[0], cited.said_in_source(files, ROOT, COMMENT)
+    else:
+        body, entries, place = cited.printed(sorted(PAGES.glob("p-*.txt")))
+        cites, said = {"*": ""}, cited.said_in_print(body, entries, place)
+    if not entries:
+        return write("references.md", ["No list of references was found to look up."])
+    reference_checks(entries, cites, said, add_areas)
 
 
 def supplement_pages():
@@ -528,11 +655,12 @@ def pdf_checks():
     document = pypdfium2.PdfDocument(str(PDF))
     for index in range(min(len(document), 150)):
         document[index].render(scale=1.6).to_pil().save(PAGES / f"p-{index + 1:02d}.png")
-    small, fonts, coarse, starts = [], {}, [], {}
+    small, fonts, coarse, starts, pictured = [], {}, [], {}, []
     with pdfplumber.open(PDF) as pdf:
         meta = {key: str(value)[:200] for key, value in (pdf.metadata or {}).items() if key in ("Author", "Title", "Creator", "Producer", "Subject", "Keywords")}
         for number, page in enumerate(pdf.pages[:150], 1):
-            text = page.extract_text() or ""
+            # PDFium keeps a two-column page's reading order and the spaces between words; pdfplumber's text does not.
+            text = document[number - 1].get_textpage().get_text_bounded().replace("\r\n", "\n").replace("\x02", "-\n")
             (PAGES / f"p-{number:02d}.txt").write_text(text, encoding="utf-8")
             for name, pattern in (("references", r"(?mi)^\W*(?:\d+\W+)?references\s*$"), ("appendix", r"(?mi)^\W*(?:appendix|appendices|supplementary material)\b|^A\.?\s+[A-Z][a-z]+")):
                 if name not in starts and (name == "references" or "references" in starts) and re.search(pattern, text):
@@ -541,6 +669,8 @@ def pdf_checks():
             if len(tiny) >= 12:
                 box = [min(char["x0"] for char in tiny), min(char["top"] for char in tiny), max(char["x1"] for char in tiny), max(char["bottom"] for char in tiny)]
                 small.append(f"page {number}: {len(tiny)} characters under 5 pt, smallest {min(char['size'] for char in tiny):.1f} pt, within [{', '.join(f'{value:.0f}' for value in box)}]: “{''.join(char['text'] for char in tiny)[:60]}”")
+            if any(picture["x1"] - picture["x0"] > 100 and picture["bottom"] - picture["top"] > 60 for picture in page.images):
+                pictured.append(number)
             for picture in page.images:
                 width, source = picture["x1"] - picture["x0"], picture.get("srcsize") or (0, 0)
                 if width > 100 and source[0] and source[0] / (width / 72) < 150:
@@ -557,7 +687,7 @@ def pdf_checks():
              "Sizes are measured in the PDF. Sub- and superscripts are often under 5 pt and are fine: look at pages/ before raising one.", "", f"Metadata: {json.dumps(meta, ensure_ascii=False)}", ""]
     lines += [f"- {name} on pages {', '.join(map(str, sorted(held)))}" for name, held in fonts.items()] + [f"- {row}" for row in small + coarse]
     write("pdf.md", lines)
-    (CHECKS / "pdf.json").write_text(json.dumps({"pages": total, **starts}))
+    (CHECKS / "pdf.json").write_text(json.dumps({"pages": total, "pictured": pictured, **starts}))
 
 
 # ---- areas -----------------------------------------------------------------------------------
@@ -576,7 +706,34 @@ def said_of_results(files):
     return found
 
 
-def areas(files, floats, entries, about, focus=FOCI):
+STATED = r"theorem|lemma|proposition|corollary|claim"
+
+
+def worked(files):
+    """Where a reader has to work the mathematics again: ([(a theorem's name, place)], [a displayed equation's place])."""
+    stated, equations = [], []
+    for path in files:
+        text, name = "\n".join(COMMENT.sub("", line) for line in read(path).split("\n")), path.relative_to(ROOT).as_posix()
+        at = lambda index: f"{name}:{text.count(chr(10), 0, index) + 1}"
+        kinds = {match[1]: match[2] for match in re.finditer(r"\\newtheorem\*?\s*\{(\w+)\}\s*(?:\[\w+\])?\s*\{([^}]+)\}", "".join(read(each) for each in files)) if re.search(STATED, match[2], re.I)}
+        for match in re.finditer(r"\\begin\{(\w+)\}(?:\s*\[([^\]]*)\])?(?:\s*\\label\{([^}]+)\})?", text):
+            if match[1] in kinds or re.fullmatch(STATED, match[1]):
+                stated.append((f"{kinds.get(match[1], match[1].capitalize())} {match[3] or match[2] or ''}".strip(), at(match.start())))
+        equations += [at(match.start()) for match in re.finditer(r"\\begin\{(?:equation|align|gather|multline|eqnarray|flalign)\*?\}|\\\[|(?<!\\)\$\$(?=[^$]+\$\$)", text)]
+    if not files:
+        for path in sorted(PAGES.glob("p-*.txt")):
+            text = read(path)
+            at = lambda index: f"pages/{path.name}:{text.count(chr(10), 0, index) + 1}"
+            stated += [(f"{match[1].capitalize()} {match[2]}", at(match.start(1))) for match in re.finditer(rf"(?i)(?:^|[.\n])[\s#*]*\b({STATED})\s+([A-Z]?\d+(?:\.\d+)*)\s*(?=[.(:]|\n)", text)]
+            # A displayed equation ends its line with its number, or is a line of signs with hardly a word in it.
+            found = [text.count("\n", 0, match.start()) + 1 for match in re.finditer(r"(?m)\(\s*[A-Z]?\.?(?!0)\d{1,3}(?:\.\d+)?[a-z]?\s*\)[ .,]*$", text)]
+            if not found:
+                found = [number for number, line in enumerate(text.split("\n"), 1) if re.search(r"[=≤≥≈∝]", line) and len(line) < 120 and len(re.findall(r"[A-Za-z]{4,}", line)) < 2 and not re.search(r"(?i)\bp\s*[=<>]|https?:|\bn\s*=", line)]
+            equations += [f"pages/{path.name}:{number}" for before, number in zip([-9, *found], found) if number - before > 2]
+    return list({name: (name, where) for name, where in reversed(stated)}.values())[::-1] if not files else stated, equations
+
+
+def areas(files, floats, about, focus=FOCI):
     rows = []
     for path in files:
         text, name = read(path), path.relative_to(ROOT).as_posix()
@@ -597,16 +754,27 @@ def areas(files, floats, entries, about, focus=FOCI):
     if not files:
         pages = about.get("pages", 0)
         rows = [(f"Pages {first} to {min(first + 1, pages)}", f"pages/p-{first:02d}") for first in range(1, pages + 1, 2)]
+        captions, loose = {}, {}
+        for path in sorted(PAGES.glob("p-*.txt")):
+            text = read(path)
+            for match in re.finditer(r"(?mi)^\W*(fig(?:ure)?|table)s?\.?\s*([A-Z]?\.?\d+|[IVX]+)\s*([.:|]?)\s+(.{0,60})", text):
+                # A sentence may begin a line with “Figure 5 shows”: the caption is the one with a mark after its number.
+                (captions if match[3] else loose).setdefault(f"{'Table' if match[1].lower() == 'table' else 'Figure'} {match[2]}", f"pages/{path.stem}.png")
+        captions = {**loose, **captions}
+        # A picture whose caption the text does not hold is nobody's figure, and nobody looks at it.
+        bare = [page for page in about.get("pictured", []) if f"pages/p-{page:02d}.png" not in captions.values()]
+        captions.update({f"the picture on page {page}": f"pages/p-{page:02d}.png" for page in bare})
+        most = -(-len(captions) // 14)
+        held = list(captions.items())
+        rows += [("What it shows, against its caption, the text and the other figures and tables, and what in it nobody accounts for: a spike, a gap, a panel seen before, a misspelt label", "; ".join(f"{name}, {where}" for name, where in held[start:start + most])) for start in range(0, len(held), most or 1)]
     for kind, where, held, caption in floats:
         rows.append((f"{kind}: {caption[:70]}", where))
-    keys = list(entries)
-    if "correctness" not in focus:
-        keys = []
-    rows += [(f"References {start + 1} to {min(start + 40, len(keys))}", "checks/references.md") for start in range(0, len(keys), 40)]
-    # One line of a long list is easily passed over: a work no service vouched for is a question of its own, and somebody answers it.
-    unknown = re.findall(r"(?m)^- not (?:found|looked up): (`[^`]+`)", read(CHECKS / "references.md")) if keys and (CHECKS / "references.md").exists() else []
-    most = max(3, -(-len(unknown) // 10))
-    rows += [(f"Is there such a work: {', '.join(unknown[start:start + most])}", "checks/references.md") for start in range(0, len(unknown), most)]
+    if "correctness" in focus:
+        stated, equations = worked(files)
+        most = -(-len(stated) // 14)
+        rows += [("Stated and proved: every step worked again, each condition used and each case covered", "; ".join(f"{name}, {where}" for name, where in stated[start:start + most])) for start in range(0, len(stated), most or 1)]
+        most = max(4, -(-len(equations) // 10))
+        rows += [("Each equation, copied out as it is printed, sign by sign, before it is judged (an eye reads what ought to be there): then each term, index, unit and limit, and what each symbol is elsewhere", ", ".join(equations[start:start + most])) for start in range(0, len(equations), most)]
     # So is a sentence that says what a table shows: read with its whole section, a wrong number in it was passed over twice.
     said = said_of_results(files) if "correctness" in focus else []
     most = max(2, -(-len(said) // 12))
@@ -614,12 +782,20 @@ def areas(files, floats, entries, about, focus=FOCI):
     # What a row over the whole paper serves; None is every focus.
     whole = [
         (None, "The headline claims, against every table, figure and appendix", "the whole paper"),
-        ("correctness", "Numbers that must agree across the paper", "the whole paper"),
+        ("correctness", "Numbers that must agree across the paper", "the whole paper, checks/statistics.md"),
+        ("correctness", "Each test, interval, error and fit: can it be right beside its own estimate, the sample and the others", "the whole paper"),
+        ("correctness", "Who or what was studied and what was measured: is it what the claims speak of", "the whole paper"),
+        ("correctness", "The method and the analysis: written down in full, right for the question, assumptions and missing cases dealt with", "the whole paper"),
+        ("correctness", "The conclusions: does the evidence give each of them, cause, size and reach", "the whole paper"),
+        ("correctness", "What the paper says in passing was seen, tried, checked or found: where does it show it", "checks/asides.md, the whole paper"),
+        ("correctness", "Each theory, method and earlier result: credited to its own source and said as that source says it", "the whole paper"),
+        ("correctness", "What is taken from elsewhere, a dataset, an instrument, a constant, a tool: is its size, version, unit or value what its own source gives", "the whole paper"),
         ("impact", "Its strongest result: do the title, the abstract, the introduction and the first figure lead with it", "the whole paper"),
         ("impact", "What is new here: is it told apart from the closest earlier work, by name, where a reader first meets it", "the introduction, the related work, a search"),
         ("impact", "Who would use this and what would they do differently: does the paper say so", "the whole paper"),
         (None, "What the venue asks of a submission", "checks/pdf.md, checks/source.md"),
         ("writing", "The writing as a whole: does each section do its job", "the whole paper"),
+        ("writing", "Small slips, these and any other: spelling, grammar, a symbol written two ways, a number of a figure or section that is another's", "checks/slips.md, the whole paper"),
         ("writing", "Passages that read as if a model wrote them, paragraph by paragraph", "the whole paper, checks/source.md"),
     ]
     if (ROOT / "code").exists():
@@ -630,11 +806,26 @@ def areas(files, floats, entries, about, focus=FOCI):
             pages, name = len(list(folder.glob("*.txt"))), folder.relative_to(ROOT).as_posix()
             whole += [(None, f"{folder.name[:-len('.pages')]}, pages {first} to {min(first + 7, pages)}", f"{name}/p-{first:02d}") for first in range(1, pages + 1, 8)]
     rows += [(title, where) for serves, title, where in whole if serves is None or serves in focus]
-    (ROOT / "areas.md").write_text("\n".join(["# Areas", "", "Take an open area by writing your seat's name under Readers. Mark it read, with the number of suspects raised, when you are done.", "", "| Area | Where | Readers | Read |", "| --- | --- | --- | --- |", *[f"| {title.replace('|', '/')} | {where} |  |  |" for title, where in rows], ""]), encoding="utf-8")
+    (ROOT / "areas.md").write_text("\n".join(["# Areas", "", "The parts of the paper, with who has opened them (the tools fill that in), and below them questions a reader may want to put to the whole.", "", "| Area | Where | Readers | Read |", "| --- | --- | --- | --- |", *[f"| {title.replace('|', '/')} | {where} |  |  |" for title, where in rows], ""]), encoding="utf-8")
     return len(rows)
 
 
 # ---- all of it -------------------------------------------------------------------------------
+
+def later(*command):
+    """A slow part, in a process of its own: the team starts without it."""
+    return subprocess.Popen([sys.executable, str(Path(__file__).resolve()), *command], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+
+
+def pictures():
+    code, said = run(pdf_python(), "-I", Path(__file__).resolve().with_name("pictures.py"), ROOT, seconds=400)
+    if code:
+        raise RuntimeError(said[-300:])
+    if not re.search(r", 0 with photographs", read(CHECKS / "pictures.md")):
+        # The pairs, the likeliest first: icons and insets are among them.
+        doubt("check-2", [f"pages/p-{int(page):02d}.png — The same picture may stand under two labels: {pair}." for page, pair in re.findall(r"(?m)^- (?=page (\d+))(.+)$", read(CHECKS / "pictures.md"))[:12]])
+        add_areas([("The photographs, scans and blots: a label that does not fit what is seen, one picture under two labels (the pairs in checks/pictures.md are suspects already)", "the pages' pictures")])
+
 
 def prepare(options):
     CHECKS.mkdir(exist_ok=True)
@@ -681,11 +872,10 @@ def prepare(options):
             given = True
     files = tex_tree(main) if main else []
     cites, floats = source_checks(files, main) if main else ({}, [])
-    entries = bibliography(files, main) if main else {}
     if main:
         # The compile may take minutes on a new machine, fetching TeX packages: the team starts without it.
         write("build.md", ["Still compiling: this file is rewritten when it is done.", ""])
-        compiling = subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "--build", str(main)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        compiling = later("--build", str(main))
         if not given:
             compiling.wait()
             ours = ROOT / "build" / f"{main.stem}.pdf"
@@ -697,25 +887,39 @@ def prepare(options):
         if code:
             raise RuntimeError(said[-300:])
 
-    with concurrent.futures.ThreadPoolExecutor(2) as pool:
-        jobs = [("references", pool.submit(reference_checks, entries, cites))] if entries else []
-        jobs += [("PDF", pool.submit(pages))] if PDF.exists() or any(EXTRA.rglob("*.pdf")) else []
-        for name, job in jobs:
-            try:
-                job.result()
-            except Exception as error:
-                notes.append(f"The {name} check did not run: {type(error).__name__}: {str(error)[:300]}")
+    if PDF.exists() or any(EXTRA.rglob("*.pdf")):
+        try:
+            pages()
+        except Exception as error:
+            notes.append(f"The PDF check did not run: {type(error).__name__}: {str(error)[:300]}")
+    try:
+        import slips
+        slips.main(files)
+    except Exception as error:
+        notes.append(f"The check for small slips did not run: {type(error).__name__}: {str(error)[:300]}")
+    code, said = run(sys.executable, Path(__file__).resolve().with_name("stats.py"), seconds=60)
+    if code:
+        notes.append(f"The statistics check did not run: {said[-300:]}")
+    elif (CHECKS / "statistics.md").exists():
+        doubt("check-1", [f"{place} — Recomputed from the numbers beside it, this does not agree: {rest}." for place, rest in re.findall(r"(?m)^- (\S+) (.+)$", read(CHECKS / "statistics.md"))])
     about = json.loads(read(CHECKS / "pdf.json")) if (CHECKS / "pdf.json").exists() else {}
     if not main and PDF.exists():
         notes.append("There is no LaTeX source: findings quote the PDF's text by page, and there is no patch.")
     if not PDF.exists():
         notes.append("There is no PDF: nobody reports how a page looks." if main else "There is no paper here: no LaTeX file with a \\documentclass and no PDF that is plainly the paper. Look once by hand; if there is none, say so in the Room and hand in no findings.")
-    total = areas(files, floats, entries, about, options.focus or FOCI)
+    total = areas(files, floats, about, options.focus or FOCI)
     about = {"source": f"arXiv:{options.arxiv}" if options.arxiv else f"https://github.com/{options.github}" if options.github else "attached", "main": main.relative_to(ROOT).as_posix() if main else None, "sha256": hashlib.sha256(PDF.read_bytes()).hexdigest() if PDF.exists() else None, "pages": about.get("pages"), "venue": options.venue, "code": options.code, "focus": options.focus, "supplementary": sorted(beside), "pdf_given": given, "commit": head()}
     (CHECKS / "paper.json").write_text(json.dumps(about, indent=1))
+    if (main or PDF.exists()) and "correctness" in (options.focus or FOCI):
+        # A public index answers slowly, and a long list takes minutes: the team starts without it.
+        write("references.md", ["Still being looked up: this file is rewritten, and areas.md gets its rows, when it is done.", ""])
+        later("--references", str(main or ""))
+        if PDF.exists():
+            write("pictures.md", ["Still being compared: this file is rewritten, and areas.md gets its row, when it is done.", ""])
+            later("--pictures")
     first = lambda name: read(CHECKS / name).split("\n", 1)[0] if (CHECKS / name).exists() else "did not run."
     lines = ["# Ready", "", f"- Source: {about['source']}, main file {about['main'] or 'none'}. {'There is no paper.pdf' if not PDF.exists() else 'The page truth is paper.pdf, the PDF the authors gave' if given else 'The page truth is paper.pdf, compiled here, since the authors gave none: its page count may differ from theirs, so nobody reports a page limit from it'}.",
-             f"- checks/build.md: {first('build.md')}", f"- checks/source.md: {first('source.md')}", f"- checks/references.md: {first('references.md')}", f"- checks/pdf.md: {first('pdf.md')}", *([f"- supplementary/: {', '.join(sorted(beside))}."] if beside else []), f"- areas.md: {total} areas, all open.", *[f"- {note}" for note in notes], "", f"Took {time.time() - started:.0f} s."]
+             f"- checks/build.md: {first('build.md')}", f"- checks/source.md: {first('source.md')}", f"- checks/references.md: {first('references.md')}", f"- checks/pdf.md: {first('pdf.md')}", f"- checks/statistics.md: {first('statistics.md')}", f"- checks/slips.md: {first('slips.md')}", f"- checks/pictures.md: {first('pictures.md')}", *([f"- supplementary/: {', '.join(sorted(beside))}."] if beside else []), f"- areas.md: {total} areas, all open.", *[f"- {note}" for note in notes], "", f"Took {time.time() - started:.0f} s."]
     (CHECKS / "summary.tmp").write_text("\n".join(lines) + "\n", encoding="utf-8")
     (CHECKS / "summary.tmp").replace(DONE)
 
@@ -738,6 +942,8 @@ def main():
     source.add_argument("--inputs", action="store_true")
     source.add_argument("--pdf-checks", action="store_true", help=argparse.SUPPRESS)
     source.add_argument("--build", help=argparse.SUPPRESS)
+    source.add_argument("--references", help=argparse.SUPPRESS)
+    source.add_argument("--pictures", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--alone", action="store_true", help=argparse.SUPPRESS)
     for name in ("--ref", "--main", "--code", "--venue"):
         parser.add_argument(name)
@@ -752,6 +958,16 @@ def main():
             return build(Path(options.build)) and None
         except Exception as error:
             return write("build.md", [f"The compile did not run here: {str(error)[:300]}. That is about this machine, not the paper."])
+    if options.references is not None:
+        try:
+            return references(Path(options.references) if options.references else None)
+        except Exception as error:
+            return write("references.md", [f"The references were not looked up: {type(error).__name__}: {str(error)[:300]}. Look them up by hand."])
+    if options.pictures:
+        try:
+            return pictures()
+        except Exception as error:
+            return write("pictures.md", [f"The pictures were not compared: {type(error).__name__}: {str(error)[:300]}. Look at them by hand."])
     if options.alone:
         # The lock is this process's own: the system lets it go when the process ends, however it ends.
         with LOCK.open("w") as lock:

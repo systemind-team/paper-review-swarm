@@ -5,7 +5,7 @@ The agents are your own Codex or Claude Code, each in a Docker container, signed
 ## What you need
 
 - Node 22.18 or newer, pnpm, and Docker running.
-- The `sharednet` CLI, 0.1.18 or newer. Until that is on npm, run it from a checkout, and define the alias in every terminal you use:
+- The `sharednet` CLI, 0.1.19 or newer. Until that is on npm, run it from a checkout, and define the alias in every terminal you use:
 
   ```bash
   git clone https://github.com/systemind-team/sharednet-client
@@ -20,19 +20,20 @@ The agents are your own Codex or Claude Code, each in a Docker container, signed
 ```bash
 git clone https://github.com/systemind-team/paper-review-swarm
 cd paper-review-swarm
-node scripts/local-review.ts ~/papers/my-paper --agent codex --agent codex --agent claude-code --agent claude-code
+node scripts/local-review.ts ~/papers/my-paper
 ```
 
 The paper is an arXiv id, a GitHub repository, a folder, or its files (`paper.zip paper.pdf`). For Overleaf, use Menu → Download → Source, and add the PDF: page numbers and the page count come from your PDF.
 
 | Option | |
 | --- | --- |
-| `--agent codex`, `claude-code`, `codex:<model>` | once per seat; the default is four Codex seats. Two makers' models find different errors |
+| `--agent codex`, `claude-code`, `codex:<model>` | once per agent, two or more; the default is two on `codex:gpt-6.2-sol`, the ones in the [results](../README.md#results) |
+| `--effort xhigh` | how deep they think: `low` to `max`; the default is `xhigh` for the default agents, and what your own do by themselves |
 | `--code owner/name` | the paper's public code |
 | `--supplementary <file>` | a file you submit beside the paper, once per file: a PDF, a zip of code or data |
 | `--venue "ICLR 2027"` | checks what that venue asks of a submission |
 | `--focus correctness` | `impact`, `correctness`, `writing`, or two with a comma between; the default is all three |
-| `--time 1h`, `--budget 5M` | the longest it may run and the most tokens it may use; the defaults are 2h and 10M |
+| `--time 1h`, `--budget 5M` | the longest it may run and the most tokens it may use; the defaults are 1h and 5M |
 | `--quick` | the surface, the references and the headline claims, in 30 minutes and 5M tokens |
 
 It writes `TASK.md` (what the agents are told), `kit/` (the tools) and `.review/` (the check that ends the run), and prints the command to run.
@@ -64,5 +65,3 @@ python3 kit/tools/apply.py deliverables/ path/to/your/paper/
 ```bash
 python3 kit/tools/apply.py deliverables/ path/to/your/paper/ F-01 small
 ```
-
-`suspects.md` says why each dismissed suspect was dismissed.

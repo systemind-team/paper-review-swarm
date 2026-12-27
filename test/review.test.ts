@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { applied, clash, together, unified, type Edit } from "../src/edits.ts";
 import { deliveryProblem, parsePaperFindings } from "../src/findings.ts";
 import { paperGoal, prepareCommand } from "../src/goal.ts";
-import { seatsOf } from "../src/local.ts";
+import { localCommand, seatsOf } from "../src/local.ts";
 import { parseArxiv, parseGithub, parseSource, parseVenue } from "../src/source.ts";
 
 test("an arXiv paper is read from every address people paste", () => {
@@ -62,10 +62,28 @@ test("a finding that cannot be read is left out and counted; the rest still show
   assert.match(deliveryProblem(JSON.stringify({ version: 1, findings: [{}] }), "")!, /1 findings/);
 });
 
-test("the team always has a seat that proves what another raised", () => {
+test("what nobody could settle is read as a question", () => {
+  const parsed = parsePaperFindings(JSON.stringify({ version: 1, findings: [good], questions: [{ question: "q", needs: "n" }, { question: "q" }] }));
+  assert.ok(parsed.ok);
+  assert.deepEqual(parsed.review.questions, [{ question: "q", needs: "n" }]);
+});
+
+test("the claims are read with the findings that say why one does not hold", () => {
+  const claim = { claim: "c", where: "abstract", verdict: "fails", because: "b", findings: ["codex-1-1", "gone"] };
+  const parsed = parsePaperFindings(JSON.stringify({ version: 1, findings: [{ ...good, suspect: "codex-1-1" }], claims: [claim, { ...claim, verdict: "maybe" }, { ...claim, verdict: "holds", findings: undefined }], areas: [{ area: "Method", readers: "codex-1", checked: "Table 1 with the text" }] }));
+  assert.ok(parsed.ok);
+  assert.deepEqual(parsed.review.claims.map((item) => [item.verdict, item.findings]), [["fails", [parsed.review.findings[0]!.key]], ["holds", []]]);
+  assert.equal(parsed.review.areas[0]!.checked, "Table 1 with the text");
+  // A review from before claims were asked for has none, and is read as it was.
+  const before = parsePaperFindings(JSON.stringify({ version: 1, findings: [good] }));
+  assert.ok(before.ok && before.review.claims.length === 0);
+});
+
+test("a team is two reviewers or more, and nobody has a part of their own", () => {
   assert.throws(() => seatsOf(["codex"]));
   assert.throws(() => seatsOf(["codex", "codex; id"]));
-  assert.deepEqual(seatsOf(["codex", "claude-code", "codex"]).map((seat) => [seat.name, seat.proves]), [["codex-1", false], ["claude-code-1", false], ["codex-2", true]]);
+  assert.deepEqual(seatsOf(["codex", "claude-code", "codex"]).map((seat) => seat.name), ["codex-1", "claude-code-1", "codex-2"]);
+  assert.doesNotMatch(paperGoal({ source: { kind: "files", name: "a.zip" }, time: "1 hour" }), /CLAIM|SUSPECT|PROVED|take\.py|suspects\.md/);
 });
 
 test("the local script writes a folder a run can start in", () => {
@@ -76,8 +94,16 @@ test("the local script writes a folder a run can start in", () => {
   const said = execFileSync("node", [fileURLToPath(new URL("../scripts/local-review.ts", import.meta.url)), join(at, "my paper.tex"), "--supplementary", join(at, "data.csv"), "--focus", "correctness", "--time", "1h", "--budget", "5M", "--agent", "codex", "--agent", "claude-code", "--out", out], { encoding: "utf8" });
   assert.match(said, /--agent codex \\\n\s+--agent claude-code/);
   assert.match(said, /'after: 1h'[^]*'budget: 5M tokens'/);
+  for (const flag of ["--first-turn alone", "--said-by all", "--message-routing mentions-only", "--mention-gate"]) assert.ok(said.includes(flag), flag);
   for (const name of ["TASK.md", "inputs/my paper.tex", "inputs/supplementary-data.csv", "kit/tools/prepare.py", "kit/tools/assemble.py", ".review/check.mjs", ".review/findings.mts"]) assert.ok(existsSync(join(out, name)), name);
   assert.match(readFileSync(join(out, "TASK.md"), "utf8"), /prepare\.py --inputs --focus correctness/);
+  const deep = localCommand(seatsOf(["claude-code", "claude-code"]), { after: "1h", budget: "5M" }, "high");
+  assert.ok(deep.includes("--claude-effort high") && !deep.includes("--reasoning-effort"));
+  // Agents of one's own think as they do by themselves; where nobody is named it is the two that were measured.
+  assert.ok(!said.includes("--reasoning-effort"));
+  const usual = execFileSync("node", [fileURLToPath(new URL("../scripts/local-review.ts", import.meta.url)), join(at, "my paper.tex"), "--out", join(at, "usual")], { encoding: "utf8" });
+  assert.equal(usual.match(/--agent codex:gpt-6\.2-sol/g)?.length, 2);
+  for (const part of ["--reasoning-effort xhigh", "'after: 1h'", "'budget: 5M tokens'"]) assert.ok(usual.includes(part), part);
 });
 
 test("any choice of edits gives the same file as applying its diff with git", () => {
@@ -168,6 +194,6 @@ test("a finding's edits stay inside the paper, or it has none", () => {
 
 test("a goal with a venue asks for that venue's own criteria", () => {
   const goal = (venue: string | null) => paperGoal({ source: { kind: "files", name: "a.zip" }, venue });
-  assert.match(goal("ICLR 2027"), /## Review it for ICLR 2027/);
+  assert.match(goal("ICLR 2027"), /## The venue\n\nWhat ICLR 2027 asks/);
   assert.doesNotMatch(goal(null), /venue\.md/);
 });

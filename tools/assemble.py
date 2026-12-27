@@ -1,31 +1,71 @@
 #!/usr/bin/env python3
-"""Builds deliverables/ from what the team proved, and checks it. Run after each finding; never edit deliverables/ by hand.
+"""Builds deliverables/ from the findings that stand, and checks it. board.py runs it; never edit deliverables/ by hand.
 
     python3 kit/tools/assemble.py            # rebuild, and say what is wrong with any finding
-    python3 kit/tools/assemble.py --final    # also exit 1 while something is wrong or unread
+    python3 kit/tools/assemble.py --final    # also exit 1 while something is wrong or not written out
 
-It reads findings/*.json and objections/*.json (one file each, written by whoever proved it), areas.md,
-suspects.md and the `fixes` branch of paper/. It writes deliverables/findings.json, report.md, source.json (the
+It reads findings/*.json and objections/*.json (one file each), views/*.md, board.jsonl, claims.json, areas.md and the
+`fixes` branch of paper/. It writes deliverables/findings.json, report.md, source.json (the
 files the proposed edits touch, as given) and fixes.patch.
 """
-import hashlib, json, re, shutil, subprocess, sys, tempfile
+import collections, hashlib, json, math, re, shutil, subprocess, sys, tempfile
 from pathlib import Path
 
+import stands
 from apply import clash, made
+from stands import MOST_CLAIMS, VERDICTS
 
 ROOT = Path.cwd()
 OUT = ROOT / "deliverables"
 SEVERITIES = ["critical", "high", "medium", "low"]
-KINDS = ["error", "suggestion"]
-CATEGORIES = ["writing", "ai-writing", "layout", "figure", "reference", "submission", "numbers", "code", "rerun", "theory", "citation", "novelty", "design", "impact", "integrity"]
+KINDS = ["error", "suggestion", "question"]
+CATEGORIES = ["writing", "ai-writing", "layout", "figure", "reference", "submission", "numbers", "code", "rerun", "theory", "citation", "novelty", "design", "impact", "integrity", "defensive"]
 MOST_SUGGESTIONS, MOST_OBJECTIONS, MOST_FIRST, MOST_EDITS = 10, 5, 10, 20
+MOST_QUESTIONS, MOST_SEEN, MOST_LINES = 20, 2000, 32
 # What an edit may touch: the paper's own text, no build file (`TEXT_FILE` in src/findings.ts).
 EDITABLE = re.compile(r"(?i)^(?!.*/\.)paper/.+\.(tex|bib|bbl|sty|cls|bst|tikz|typ)$")
 # What a page would not show of a line, or would show in another order than it is.
 UNSEEN = re.compile("[\x00-\x08\x0a-\x1f\x7f-\x9f\u2028\u2029\u202a-\u202e\u2066-\u2069]")
 # A delivered file is at most 2 MiB (3.5 MiB in all), and these go with it whole.
 MOST_SOURCE = 1_500_000
-SUSPECT = re.compile(r"\b(SUSPECT|PROVED|DISMISSED)\s+([A-Za-z]+(?:-[A-Za-z]+)*-\d{1,3}-\d{1,4})\b")
+
+
+# An area of the paper's own text, which its reader is written beside when it is printed.
+TEXT = r"pages/p-\d+|paper/[^\s:;,]+:\d+-\d+"
+
+
+def events():
+    path = ROOT / "board.jsonl"
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").split("\n") if line.strip()] if path.exists() else []
+
+
+def board():
+    """What was found, by id: who found it, what was said of it, who holds that it is not so, and which problem it is part of."""
+    items = {}
+    for event in events():
+        if "add" in event:
+            items[event["add"]] = {"by": event["by"], "text": event["text"], "kind": event.get("kind"), "severity": event.get("severity"), "sort": event.get("sort"), "finders": [event["by"]], "said": [], "in": None}
+        elif "on" in event:
+            items[event["on"]]["said"].append({name: event[name] for name in ("by", "holds", "said")})
+        elif "same" in event:
+            first, *rest = event["same"]
+            first = items[first]["in"] or first
+            for name in rest:
+                if name != first and not items[name]["in"]:
+                    items[name]["in"] = first
+                    items[first]["finders"] += [each for each in items[name]["finders"] if each not in items[first]["finders"]]
+                    items[first]["said"] += items[name]["said"]
+                    # What the first does not say of itself, one of those joined under it may.
+                    if not items[first]["kind"]:
+                        items[first].update({each: items[name][each] for each in ("kind", "severity", "sort")})
+                    for other in items.values():
+                        other["in"] = first if other["in"] == name else other["in"]
+    for item in items.values():
+        last = {each["by"]: each for each in item["said"] if each["holds"] is not None}
+        item["withdrawn"] = item["by"] in last and not last[item["by"]]["holds"]
+        item["against"] = [each for who, each in last.items() if who != item["by"] and not each["holds"]]
+        item["seen"] = [who for who in [*item["finders"][1:], *(who for who, each in last.items() if each["holds"])] if who != item["by"]]
+    return items
 
 
 def git(*command):
@@ -158,29 +198,67 @@ def compiles(edits, main):
     return ok
 
 
+def as_it_stands(item):
+    """A finding not yet written out in full, as it is delivered should the run be stopped now; None where it does not even say what is wrong and what to do."""
+    if not all(text(item.get(name), most) for name, most in (("title", 160), ("summary", 1200), ("fix", 2000))) or item.get("severity") not in SEVERITIES or item.get("kind") not in KINDS:
+        return None
+    proof, quote = item.get("proof"), item.get("quote")
+    return {"file": None, "line": None, "page": None, **item,
+            "category": item["category"] if item.get("category") in CATEGORIES else "design",
+            "consequence": item["consequence"] if text(item.get("consequence"), 200) else None,
+            "quote": [line for line in quote if isinstance(line, str)][:30] if isinstance(quote, list) else [],
+            "proof": proof if isinstance(proof, dict) and text(proof.get("how"), 1000) and text(proof.get("output"), 6000) else {"how": "the reviewer's reading", "output": item["summary"]}}
+
+
+FIX = re.compile(r"\bFix: +(?=\S)")
+ALONE = "One reviewer saw this and no other checked it."
+
+
+def whole(seen):
+    """Whether a line says by itself all that a finding needs: its kind, how grave it is, where, what is wrong, and what puts it right."""
+    return bool(seen["kind"] and seen["severity"] and " — " in seen["text"] and FIX.search(seen["text"]))
+
+
+def as_a_line(seen):
+    """A finding as its line on the board says it: <where> — <what is wrong and why>. Fix: <what puts it right>"""
+    said = seen["text"]
+    where, _, rest = said.partition(" — ")
+    rest = rest.strip() if rest.strip() and len(where) <= 160 else said
+    page = re.match(r"\W*pp?\. ?(\d{1,4})\b", where)
+    cut = list(FIX.finditer(rest))
+    what, fix = (rest[:cut[-1].start()].strip(), rest[cut[-1].end():].strip()) if cut else (rest, "")
+    title = re.split(r"(?<=[.;:])\s", what)[0]
+    page = int(page[1]) if page else None
+    return {"severity": seen["severity"] or "medium", "kind": seen["sort"] or "error", "category": seen["kind"] or "design", "title": title.rstrip(".;:") if len(title) <= 160 else title[:157].rsplit(" ", 1)[0] + "…", "file": None, "line": None, "page": page, "quote": quoted(what, page),
+            "summary": (f"{where} — {what}" if cut and rest != said else said)[:1200], "consequence": None, "fix": fix[:2000] or "What its reviewer wrote says it; it was not written out further.", "proof": {"how": "the reviewer's reading", "output": said[:6000]}, "edits": []}
+
+
+def quoted(said, page):
+    """The words of the paper a line gives in quotation marks, where they stand on its page: a page marks them there."""
+    held = ROOT / "pages" / f"p-{page:02d}.txt" if page else None
+    there = squeeze(held.read_text(encoding="utf-8", errors="replace")).lower() if held and held.exists() else ""
+    return next(([each] for each in re.findall(r"[“\"]([^”\"]{12,400})[”\"]", said) if squeeze(each).lower() in there), []) if there else []
+
+
 def problems(item, pages):
     """What is wrong with one finding, in words its author can act on."""
     wrong = []
     if item.get("severity") not in SEVERITIES:
         wrong.append(f"severity is one of {', '.join(SEVERITIES)}")
     if item.get("kind") not in KINDS:
-        wrong.append("kind is error or suggestion")
+        wrong.append("kind is error, suggestion or question")
     if item.get("category") not in CATEGORIES:
         wrong.append(f"category is one of {', '.join(CATEGORIES)}")
     for name, most in (("title", 160), ("summary", 1200), ("fix", 2000)):
         if not text(item.get(name), most):
             wrong.append(f"{name} is text of at most {most} characters")
-    if item.get("severity") != "low" and not text(item.get("consequence"), 200):
+    if item.get("severity") != "low" and item.get("kind") != "question" and not text(item.get("consequence"), 200):
         wrong.append("a finding above low has a consequence of at most 200 characters")
     if item.get("kind") == "suggestion" and item.get("severity") in ("critical", "high"):
         wrong.append("a suggestion is medium at most")
     proof = item.get("proof")
     if not isinstance(proof, dict) or not text(proof.get("how"), 1000) or not text(proof.get("output"), 6000):
         wrong.append("proof needs how (the command run, or what was compared) and output (what it showed)")
-    if not text(item.get("found_by"), 40) or not text(item.get("proved_by"), 40):
-        wrong.append("found_by and proved_by are seat names")
-    elif item["found_by"] == item["proved_by"]:
-        wrong.append("nobody proves their own suspect")
     page = item.get("page")
     if page is not None and not (isinstance(page, int) and 1 <= page <= (pages or 10_000)):
         wrong.append("page is a page number of paper.pdf, or null")
@@ -230,49 +308,100 @@ def patch(wrong):
     return diff
 
 
+def weighed(said):
+    """The words of each suspect, {id: set}, and what a word weighs: the fewer say it, the more."""
+    held = {name: words_in(line) for name, line in said.items()}
+    many = collections.Counter(word for each in held.values() for word in each)
+    return held, {word: math.log((len(said) + 1) / count) for word, count in many.items()}
+
+
+def words_in(line):
+    return set(re.findall(r"\d+(?:\.\d+)?|[^\W\d_]{4,}", str(line).lower()))
+
+
 def words(diff):
     """How many lines the patch corrects."""
     return sum(1 for line in diff.split("\n") if line.startswith("+") and not line.startswith("+++"))
 
 
 def main():
-    wrong, findings, objections = [], [], []
+    wrong, findings, objections, questions = [], [], [], []
+    items = board()
     about = {}
     try:
         about = json.loads((ROOT / "checks" / "paper.json").read_text())
     except (OSError, ValueError):
         wrong.append("checks/paper.json is missing: run kit/tools/prepare.py first")
+    written = {}
     for path, item in held("findings"):
         bad = ["not a JSON object"] if item is None else problems(item, about.get("pages"))
         unmade = [] if item is None else edit_problems(item)
-        if bad + unmade:
+        seen = items.get(path.stem)
+        if bad + unmade and not (seen and (seen["in"] or seen["withdrawn"])):
             wrong.append(f"{path.relative_to(ROOT)}: " + "; ".join(bad + unmade))
-        if not bad:
-            # What was proved is delivered though its change is not right yet: the run may be stopped before it is.
-            findings.append({**item, "edits": [] if unmade else item["edits"], "suspect": path.stem})
-    findings.sort(key=lambda item: (SEVERITIES.index(item["severity"]), KINDS.index(item["kind"]), item["suspect"]))
+        if not seen:
+            wrong.append(f"{path.relative_to(ROOT)}: the board has no {path.stem}; a finding is named by its line there")
+        elif item := as_it_stands(item or {}):
+            written[path.stem] = item, unmade
+    # Every line that stands is delivered: as it was written out, else as a line joined in it was, else as it is on the board. The run may be stopped at any moment.
+    for name, seen in items.items():
+        if seen["in"] or seen["withdrawn"]:
+            continue
+        item, unmade = next((written[each] for each in [name, *(other for other, one in items.items() if one["in"] == name)] if each in written), (as_a_line(seen), []))
+        if item["kind"] == "question":
+            questions.append({"question": f"{item['title']}. {item['summary']}"[:600], "needs": item["fix"][:600]})
+        else:
+            # It is delivered though its change is not right yet.
+            findings.append({**item, "found_by": seen["by"], "proved_by": seen["seen"][0] if seen["seen"] else None, "against": [{"by": each["by"], "why": each["said"][:600]} for each in seen["against"]], "edits": [] if unmade else item["edits"], "suspect": name,
+                             # What was written on the board, as it was written: nothing that was said is lost on the way.
+                             "lines": [{"by": each["by"], "text": each["text"][:1500]} for other, each in items.items() if name in (other, each["in"])][:MOST_LINES]})
+    # Of two as grave, the one that more of them found, each by themselves, comes first.
+    findings.sort(key=lambda item: (SEVERITIES.index(item["severity"]), KINDS.index(item["kind"]), -len(items[item["suspect"]]["finders"]), item["suspect"]))
     suggestions = [item for item in findings if item["kind"] == "suggestion"]
     if len(suggestions) > MOST_SUGGESTIONS:
         wrong.append(f"{len(suggestions)} suggestions: keep the {MOST_SUGGESTIONS} most useful and dismiss the rest")
     for number, item in enumerate(findings, 1):
         item["id"] = f"F-{number:02d}"
     for path, item in held("objections"):
-        if item is None or not all(text(item.get(name), 1000) for name in ("objection", "why", "answer", "where")) or not isinstance(item.get("agreed_by"), list) or len(set(map(str, item["agreed_by"]))) < 2:
-            wrong.append(f"{path.relative_to(ROOT)}: an objection has objection, why, answer, where and agreed_by with two seats")
+        if item is None or not all(text(item.get(name), 1000) for name in ("objection", "why", "answer", "where")):
+            wrong.append(f"{path.relative_to(ROOT)}: an objection has objection, why, answer and where")
         else:
-            objections.append({**item, **{name: item[name] if text(item.get(name), 1000) else None for name in ("criterion", "advice")}})
+            objections.append({"agreed_by": [], **item, **{name: item[name] if text(item.get(name), 1000) else None for name in ("criterion", "advice")}})
     if len(objections) > MOST_OBJECTIONS:
         wrong.append(f"{len(objections)} objections: keep {MOST_OBJECTIONS}")
-    settled = {}
-    ledger = ROOT / "suspects.md"
-    for word, name in SUSPECT.findall(ledger.read_text(encoding="utf-8", errors="replace") if ledger.exists() else ""):
-        settled[name] = word if word != "SUSPECT" else settled.get(name, word)
-    waiting = sorted(name for name, word in settled.items() if word == "SUSPECT")
+    claims = []
+    stated = ROOT / "claims.json"
+    try:
+        listed = json.loads(stated.read_text(encoding="utf-8")) if stated.exists() else []
+    except ValueError:
+        listed = None
+    known = {item["suspect"] for item in findings}
+    if not stated.exists():
+        listed = [{name: item[name][:most] for name, most in (("claim", 300), ("where", 200), ("verdict", 9), ("because", 600))} | {"findings": item["findings"]} for item in stands.claims(events(), items).values() if item["verdict"]]
+    for item in listed if isinstance(listed, list) else [None]:
+        if isinstance(item, dict) and isinstance(item.get("findings"), list):
+            item["findings"] = list(dict.fromkeys(items[name]["in"] or name if name in items else name for name in map(str, item["findings"])))
+        if not isinstance(item, dict) or not all(text(item.get(name), most) for name, most in (("claim", 300), ("where", 200), ("because", 600))) or item.get("verdict") not in VERDICTS or not isinstance(item.get("findings", []), list):
+            wrong.append("claims.json: a list of claim, where, because, findings and a verdict of " + ", ".join(VERDICTS))
+        elif item["verdict"] != "holds" and not known & set(map(str, item.get("findings", []))):
+            wrong.append(f"claims: “{item['claim'][:60]}” does not hold, and no finding is named that says why")
+        else:
+            claims.append({**{name: item[name] for name in ("claim", "where", "verdict", "because")}, "findings": [name for name in item.get("findings", []) if name in known]})
+    if len(claims) > MOST_CLAIMS:
+        wrong.append(f"{len(claims)} claims: keep the {MOST_CLAIMS} the paper rests on")
+    if "--final" in sys.argv and not listed:
+        wrong.append("nobody has said which of the paper's claims hold (board.py claim)")
     rows = [[cell.strip() for cell in line.strip().strip("|").split("|")] for line in (ROOT / "areas.md").read_text(encoding="utf-8").split("\n") if line.startswith("|")] if (ROOT / "areas.md").exists() else []
-    areas = [{"area": row[0][:160], "where": row[1][:200], "readers": row[2][:200]} for row in rows[2:] if len(row) >= 3]
-    unread = [area["area"] for area in areas if not area["readers"]]
+    areas = [{"area": row[0][:160], "where": row[1][:200], "readers": ", ".join(name.strip() for name in row[2].split(",") if name.strip() and not name.strip().endswith("…"))[:200], "checked": row[3][:400] if len(row) > 3 else ""} for row in rows[2:] if len(row) >= 3]
+    # What nobody opened is said in the report, and nobody is sent there.
+    unread = [area["area"] for area in areas if not area["readers"] and re.fullmatch(TEXT, area["where"])]
+    areas = [area for area in areas if area["readers"] or area["area"] in unread]
     diff = patch(wrong)
-    counts = {"suspected": max(len(settled), len(findings)), "dismissed": sum(1 for word in settled.values() if word == "DISMISSED")}
+    alone = [item for item in items.values() if not item["in"]]
+    unwritten = [name for name, item in items.items() if not item["in"] and not item["withdrawn"] and not whole(item) and not (ROOT / "findings" / f"{name}.json").exists()]
+    done = known - set(unwritten)
+    counts = {"suspected": len(alone), "dismissed": sum(item["withdrawn"] for item in alone)}
+    views = [{"by": path.stem, "view": path.read_text(encoding="utf-8", errors="replace").strip()[:6000]} for path in sorted((ROOT / "views").glob("*.md"))]
     # Where a finding rewrites the words of a small correction, the finding's own edit stands and the correction is left out.
     source, small = sources(findings, corrections() if diff else [], wrong)
     every = [edit for item in findings for edit in item["edits"]] + small
@@ -280,33 +409,57 @@ def main():
         wrong.append("the paper no longer compiles with every edit made: correct the edit that breaks it (checks/build.md says it compiled before)")
     OUT.mkdir(exist_ok=True)
     (OUT / "source.json").write_text(json.dumps(source, ensure_ascii=False), encoding="utf-8")
-    delivery = {"version": 1, "paper": {name: about.get(name) for name in ("source", "main", "sha256", "pages", "venue", "code", "pdf_given", "commit")}, **counts, "corrected_lines": words(diff), "corrections": small, "findings": findings, "objections": objections[:MOST_OBJECTIONS], "areas": areas}
+    # What a page draws while the reviewers work: who found what and when, and what became of it.
+    ended = {event["on"]: event.get("at") for event in events() if event.get("holds") is False}
+    ended.update({name: round((ROOT / "findings" / f"{name}.json").stat().st_mtime) for name in done if (ROOT / "findings" / f"{name}.json").exists()})
+    seen = [{"id": event["add"], "by": event["by"], "at": event.get("at"), "text": event["text"][:200], "state": "joined" if (item := items[event["add"]])["in"] else "withdrawn" if item["withdrawn"] else "written" if event["add"] in done else "open", "settled": ended.get(event["add"])} for event in events() if "add" in event]
+    delivery = {"version": 1, "paper": {name: about.get(name) for name in ("source", "main", "sha256", "pages", "venue", "code", "pdf_given", "commit")}, **counts, "board": seen[:MOST_SEEN], "views": views, "corrected_lines": words(diff), "corrections": small, "findings": findings, "objections": objections[:MOST_OBJECTIONS], "claims": claims[:MOST_CLAIMS], "questions": questions[:MOST_QUESTIONS], "areas": areas}
     (OUT / "findings.json").write_text(json.dumps(delivery, ensure_ascii=False, indent=1), encoding="utf-8")
     if diff:
         (OUT / "fixes.patch").write_text(diff, encoding="utf-8")
     else:
         (OUT / "fixes.patch").unlink(missing_ok=True)
     (OUT / "report.md").write_text(report(delivery, bool(diff)), encoding="utf-8")
-    print(f"{len(findings)} findings, {len(objections)} objections, {counts['dismissed']} dismissed, {len(waiting)} suspects waiting for a proof, {len(unread)} of {len(areas)} areas unread, {words(diff)} lines corrected in fixes.patch.")
+    print(f"{len(findings)} findings, {len(objections)} objections, {counts['dismissed']} withdrawn, {words(diff)} lines corrected in fixes.patch.")
     for each in wrong:
         print(f"WRONG  {each}")
     if "--final" in sys.argv:
-        for name in waiting:
-            print(f"OPEN   {name} is neither PROVED nor DISMISSED in suspects.md")
-        for area in unread:
-            print(f"UNREAD {area}")
-        if wrong or waiting or unread:
+        late = [f"checks/{name}" for name in ("references.md", "pictures.md") if (ROOT / "checks" / name).exists() and (ROOT / "checks" / name).read_text(encoding="utf-8", errors="replace").startswith("Still being")]
+        for name in unwritten:
+            print(f"OPEN   {name} does not say its kind, how grave it is, or its Fix, and has no findings/{name}.json")
+        for name in late:
+            print(f"OPEN   {name} is still being made")
+        if wrong or late or unwritten:
             sys.exit(1)
 
 
 def report(delivery, patched):
     findings = delivery["findings"]
     first = [item for item in findings if item["severity"] != "low" and item["kind"] == "error"][:MOST_FIRST]
-    rest = [item for item in findings if item not in first]
+    small = [item for item in findings if item["severity"] == "low"]
+    rest = [item for item in findings if item not in first and item not in small]
+    serious = sum(item["severity"] in ("critical", "high") for item in findings)
+    more = len(findings) - len(small) - serious
+    of = lambda count, one, many: f"{count} {one if count == 1 else many}"
+    said = [of(serious, "serious problem", "serious problems") if serious else "", f"{more} more to fix before you submit" if serious and more else of(more, "thing to fix before you submit", "things to fix before you submit") if more else "", of(len(small), "smaller thing", "smaller things") if small else ""]
     place = lambda item: ", ".join(filter(None, [f"page {item['page']}" if item.get("page") else None, f"`{item['file']}:{item.get('line')}`" if item.get("file") else None])) or "the whole paper"
-    lines = ["# Paper review", "", "## Fix before you submit", ""]
+    short = lambda item: f"- {item['id']} · {'suggestion' if item['kind'] == 'suggestion' else item['severity']} · {item['title']} ({place(item)}). {item['fix']}" + ("" if item["proved_by"] or item["against"] else f" *{ALONE}*")
+    lines = ["# Paper review", "", ", ".join(filter(None, said)) + "." if findings else "Nothing found that you have to change.", ""]
+    if delivery["claims"]:
+        holding = sum(1 for item in delivery["claims"] if item["verdict"] == "holds")
+        lines += ["## What the paper claims", "", f"{holding} of {len(delivery['claims'])} hold as written.", ""]
+        lines += [f"- **{ {'holds': 'Holds', 'partly': 'Holds in part', 'fails': 'Does not hold'}[item['verdict']]}.** {item['claim']} ({item['where']}) {item['because']}" for item in delivery["claims"]] + [""]
+    if delivery["views"]:
+        lines += ["## How the reviewers read it", ""]
+        for number, item in enumerate(delivery["views"], 1):
+            lines += [f"**Reviewer {number}.** {item['view']}", ""]
+    lines += ["## Fix before you submit", ""]
     for item in first:
-        lines += [f"### {item['id']} · {item['severity']} · {item['title']}", "", f"{place(item)}. {item['consequence']}", "", f"**Fix.** {item['fix']}", ""]
+        lines += [f"### {item['id']} · {item['severity']} · {item['title']}", "", f"{place(item)}. {item['consequence'] or item['summary']}", "", f"**Fix.** {item['fix']}", ""]
+        for each in item["against"]:
+            lines += [f"*Another reviewer does not agree:* {each['why']}", ""]
+        if not item["proved_by"] and not item["against"]:
+            lines += [f"*{ALONE}*", ""]
     if not first:
         lines += ["Nothing found that has to change before you submit.", ""]
     if delivery["objections"]:
@@ -315,11 +468,17 @@ def report(delivery, patched):
             lines += [f"- **{item['objection']}** ({item['where']}) {item['why']} *Your best answer:* {item['answer']}" + (f" *Before you submit:* {item['advice']}" if item["advice"] else "")]
         lines += [""]
     if rest:
-        lines += ["## The rest", ""] + [f"- {item['id']} · {'suggestion' if item['kind'] == 'suggestion' else item['severity']} · {item['title']} ({place(item)}). {item['fix']}" for item in rest] + [""]
+        lines += ["## The rest", "", *map(short, rest), ""]
+    if small:
+        lines += ["## Smaller things", "", *map(short, small), ""]
+    if delivery["questions"]:
+        lines += ["## Questions this review could not settle", ""] + [f"- {item['question']} *What would settle it:* {item['needs']}" for item in delivery["questions"]] + [""]
+    if findings:
+        lines += ["## In the reviewers' own words", ""] + [f"- {item['id']} · {each['by']}: {each['text']}" for item in findings for each in item["lines"]] + [""]
     if patched:
         lines += [f"`fixes.patch` corrects {delivery['corrected_lines']} lines of small errors. Apply it in the source's folder with `git apply fixes.patch`, or `patch -p1 < fixes.patch`.", ""]
-    lines += ["## What was read", "", f"{delivery['suspected']} suspected, {len(findings)} proved, {delivery['dismissed']} dismissed.", "", "| Area | Readers |", "| --- | --- |"]
-    lines += [f"| {area['area']} | {area['readers'] or 'not read'} |" for area in delivery["areas"]]
+    lines += ["## What was read", "", f"{delivery['suspected']} raised, {len(findings)} stand, {delivery['dismissed']} withdrawn.", "", "| Area | Readers | What was checked |", "| --- | --- | --- |"]
+    lines += [f"| {area['area']} | {area['readers'] or 'not read'} | {area['checked']} |" for area in delivery["areas"]]
     return "\n".join(lines) + "\n"
 
 
