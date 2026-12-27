@@ -189,7 +189,7 @@ One that has more to give than a line holds, a change the authors can accept wit
 
 The review is finished when each of you expects to find no more that is worth the authors' time, and what was said on your findings has your answer. And:
 
-- [ ] \`python3 kit/tools/assemble.py --final\` prints no \`WRONG\` or \`OPEN\` line; it writes \`deliverables/${FINDINGS_FILE}\` and \`${REPORT_FILE}\`, and nobody edits them by hand
+- [ ] \`deliverables/${FINDINGS_FILE}\` says \`"unfinished": []\`: \`python3 kit/tools/assemble.py --final\` writes it there, and \`${REPORT_FILE}\` beside it, when no line it prints is \`WRONG\` or \`OPEN\`. Nobody edits either by hand
 - [ ] every reviewer's view is in \`views/\`, and says what the paper stands or falls with
 - [ ] an expert could follow every finding without doing the work again
 - [ ] every finding above \`low\` whose change is words, a settled number, a bibliography entry or LaTeX${supplementary ? " in the paper's own files" : ""} has \`edits\`${supplementary ? " (what changes in `supplementary/` is said in `fix` alone)" : ""}, and none of them invents a value or a result

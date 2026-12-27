@@ -705,10 +705,21 @@ class Assemble(InFolder):
         self.assertEqual(code, 0, said)
         held = json.loads((self.root / "deliverables" / "findings.json").read_text())
         self.assertEqual((held["suspected"], held["dismissed"], held["corrected_lines"], held["findings"][0]["id"]), (2, 1, 1, "F-01"))
+        self.assertEqual(held["unfinished"], [])
         self.assertIn("F-01 · high", (self.root / "deliverables" / "report.md").read_text())
         self.assertIn("# Paper review\n\n1 serious problem.\n", (self.root / "deliverables" / "report.md").read_text())
         patch = (self.root / "deliverables" / "fixes.patch").read_text()
         self.assertIn("+\\section{Method} See Table~\\ref{t}. We use Adam", patch)
+
+    def test_the_file_says_what_is_unfinished_and_only_the_final_run_says_so(self):
+        held = lambda: json.loads((self.root / "deliverables" / "findings.json").read_text())
+        self.run_it()
+        self.assertNotIn("unfinished", held())
+        self.said({"add": "codex-1-3", "by": "codex-1", "text": "paper/main.tex:3 — not written out"})
+        code, said = self.run_it("--final")
+        self.assertEqual((code, len(held()["unfinished"])), (1, 1), said)
+        self.assertIn(held()["unfinished"][0], said)
+        self.assertRegex(held()["unfinished"][0], "^OPEN   codex-1-3 ")
 
     def test_small_things_stand_apart(self):
         self.assertEqual(self.run_it(severity="low")[0], 0)
