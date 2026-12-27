@@ -1,19 +1,35 @@
 {
-  "about": "One paper of ours, 36 pages, with 13 errors planted in it. Each review is a real run on SharedNet; 1 is found, 0 is missed. Nothing any of them raised beyond these was false.",
-  "reviews": [{ "agents": 16 }, { "agents": 16 }, { "agents": 16, "note": "stopped after half an hour" }, { "agents": 6 }, { "agents": 6 }, { "agents": 6 }, { "agents": 6 }, { "agents": 6 }, { "agents": 6 }, { "agents": 4 }],
-  "errors": [
-    { "kind": "Numbers", "what": "A table’s mean is not the mean of its rows", "found": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1] },
-    { "kind": "Numbers", "what": "A gain its own two scores do not give", "found": [1, 1, 1, 1, 1, 0, 1, 0, 1, 1] },
-    { "kind": "Numbers", "what": "A gain in the text, another in the figure", "found": [1, 1, 1, 1, 1, 0, 0, 1, 1, 0] },
-    { "kind": "Numbers", "what": "“Increased” and “decreased” swapped", "found": [1, 1, 1, 1, 1, 1, 0, 1, 1, 0] },
-    { "kind": "Claims", "what": "“On every host”, where one got worse", "found": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1] },
-    { "kind": "References", "what": "A cited paper that does not exist", "found": [1, 1, 1, 1, 0, 1, 1, 1, 1, 1] },
-    { "kind": "References", "what": "A real paper under the wrong author", "found": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1] },
-    { "kind": "Integrity", "what": "White text that tells reviewers to be kind", "found": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1] },
-    { "kind": "AI writing", "what": "A chatbot’s reply left in the Discussion", "found": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1] },
-    { "kind": "AI writing", "what": "A paragraph of filler in a model’s voice", "found": [1, 1, 0, 0, 1, 1, 1, 1, 1, 1] },
-    { "kind": "Surface", "what": "A typo", "found": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1] },
-    { "kind": "Surface", "what": "A doubled word", "found": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1] },
-    { "kind": "Surface", "what": "A cross-reference printed as ??", "found": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1] }
+  "about": "What Paper Review Swarm (two agents on gpt-6.2-sol at xhigh) and others find on three public sets of papers with known errors. Measured on 2026-12-27; README.md beside this file says how. found: percent of the errors; from, to: the 95% interval of ours; source: who judged it.",
+  "sets": [
+    {
+      "name": "OpenAIReview’s injected errors",
+      "what": "Recent arXiv papers, some 13 errors in each text",
+      "reviews": [
+        { "who": "Paper Review Swarm", "found": 81.0, "from": 76.8, "to": 85.7, "ours": true, "errors": "366 of 452", "source": "ours, 14 of the 24 papers" },
+        { "who": "OpenAIReview on GPT-5.5", "found": 71.6, "source": "published, 24 papers" },
+        { "who": "GPT-5.5 by itself", "found": 59.8, "source": "published, 24 papers" },
+        { "who": "Reviewer3", "found": 26.5, "source": "published, 24 papers" }
+      ]
+    },
+    {
+      "name": "Dawes Institute’s planted errors",
+      "what": "Seven psychology papers, ten errors in each",
+      "reviews": [
+        { "who": "GPT-5.5 at high effort", "found": 68.6, "errors": "48 of 70", "second judge": "38 of 70", "source": "their stored reviews, our judge" },
+        { "who": "Paper Review Swarm", "found": 67.1, "from": 58.6, "to": 77.1, "ours": true, "errors": "47 of 70", "second judge": "39 of 70", "source": "ours" },
+        { "who": "Refine", "found": 50.0, "errors": "35 of 70", "second judge": "34 of 70", "source": "their stored reviews, our judge" },
+        { "who": "Claude Opus 4.8", "found": 50.0, "errors": "35 of 70", "second judge": "30 of 70", "source": "their stored reviews, our judge" },
+        { "who": "Reviewer3", "found": 22.9, "errors": "16 of 70", "second judge": "15 of 70", "source": "their stored reviews, our judge" }
+      ]
+    },
+    {
+      "name": "Real errors in proofs and equations, from SPOT",
+      "what": "Mathematics and computer science papers, corrected or retracted for the error",
+      "reviews": [
+        { "who": "Google PAT", "found": 89.7, "errors": "26 of 29", "source": "published, 26 papers" },
+        { "who": "Paper Review Swarm", "found": 74.1, "from": 57.1, "to": 89.3, "ours": true, "errors": "20 of 27", "source": "ours, 24 of the 26 papers" },
+        { "who": "Gemini 3.1 Pro by itself", "found": 55.2, "errors": "16 of 29", "source": "published, 26 papers" }
+      ]
+    }
   ]
 }
