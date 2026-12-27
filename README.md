@@ -28,24 +28,38 @@
 
 ---
 
-The picture is a real review, played back: 16 agents read a 36-page paper of ours, with errors planted in it, in 11 minutes 35 seconds. A line turns gold when an agent doubts it, red when another agent has proved it wrong, and green when its change is ready.
+The picture is a real review by an earlier, larger team, played back: 16 agents read a 36-page paper of ours, with errors planted in it, in 11 minutes 35 seconds. A line turns gold when an agent doubts it, red when another agent has proved it wrong, and green when its change is ready.
 
 ## Results
 
-We planted 13 errors in that paper and had it reviewed ten times.
+How many of the known errors each review found, on three public sets of papers. Nothing in this repository was tuned on these papers.
 
 <p>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/results/results-dark.svg">
-    <img src="docs/results/results-light.svg" alt="13 planted errors and what each of ten reviews found: with 16 agents 13, 13 and 12; with 6 agents 12, 12, 11, 11, 12 and 13; with 4 agents 11." width="900">
+    <img src="docs/results/results-light.svg" alt="Share of known errors found. OpenAIReview’s injected errors: Paper Review Swarm 81%, OpenAIReview on GPT-5.5 72%, GPT-5.5 by itself 60%, Reviewer3 27%. Dawes Institute’s planted errors: GPT-5.5 at high effort 69%, Paper Review Swarm 67%, Refine 50%, Claude Opus 4.8 50%, Reviewer3 23%. Real errors in proofs and equations, from SPOT: Google PAT 90%, Paper Review Swarm 74%, Gemini 3.1 Pro by itself 55%." width="900">
   </picture>
 </p>
 
-- **16 agents found 13, 13 and 12.** Six found from 11 to 13, and four found 11.
-- **What else they raised was true**, such as labels in a figure that print at about 3 pt.
-- **It is one paper, and we adjusted the checks on it.** Read this as a test of the kit, not as a benchmark.
+- **OpenAIReview's set: ahead of the best system in its paper.** 81% of 452 errors, where OpenAIReview on GPT-5.5 found 72%, GPT-5.5 by itself 60% and Reviewer3 27%. Only six models' reviews put together reach more, 83%.
+- **Dawes Institute's set: level with GPT-5.5 at high effort**, 47 and 48 of 70. Refine and Claude Opus 4.8 found 35 each, Reviewer3 16.
+- **SPOT's proofs and equations: behind Google PAT**, 74% to its 90%. Gemini 3.1 Pro by itself found 55%.
 
-Every review and every error is in [results.json](docs/results/results.json).
+The others' numbers in the first and the third set are as published, by their own judges and on all 24 and 26 papers; ours are on 14 and 24 of them. In the second, one judge read everybody's. The line on our bar is its 95% interval.
+
+The two full teams on [sharednet.ai/paper-review](https://www.sharednet.ai/paper-review), beside the six agents there before:
+
+| | Ultra-performance | Ultra-saving | Six agents, before |
+| --- | --- | --- | --- |
+| Who reviews | two on gpt-6.2-sol, `xhigh` | two on gpt-6.1-sol | six, most on a lighter model |
+| OpenAIReview's injected errors | 81% | 80%, on 14 of the 34 texts | 43%, on 14 of the 34 texts |
+| Real errors in 48 papers | 41 of 51 | 33 of 51 | 28 of 51 |
+| Dawes Institute's planted errors | 47 of 70 | 37 of 70 | 19 of 70 |
+| Findings that are not so, 12 checked a paper | 1.6% | 0.3% | 0.0% |
+| A review at list price | $2.50 | $1.60 | $0.95 |
+| Time | 17 minutes | 11 minutes | 5 minutes |
+
+[How this was measured](docs/results/README.md), and what it does not show.
 
 ## One finding
 
