@@ -413,7 +413,12 @@ def main():
     ended = {event["on"]: event.get("at") for event in events() if event.get("holds") is False}
     ended.update({name: round((ROOT / "findings" / f"{name}.json").stat().st_mtime) for name in done if (ROOT / "findings" / f"{name}.json").exists()})
     seen = [{"id": event["add"], "by": event["by"], "at": event.get("at"), "text": event["text"][:200], "state": "joined" if (item := items[event["add"]])["in"] else "withdrawn" if item["withdrawn"] else "written" if event["add"] in done else "open", "settled": ended.get(event["add"])} for event in events() if "add" in event]
-    delivery = {"version": 1, "paper": {name: about.get(name) for name in ("source", "main", "sha256", "pages", "venue", "code", "pdf_given", "commit")}, **counts, "board": seen[:MOST_SEEN], "views": views, "corrected_lines": words(diff), "corrections": small, "findings": findings, "objections": objections[:MOST_OBJECTIONS], "claims": claims[:MOST_CLAIMS], "questions": questions[:MOST_QUESTIONS], "areas": areas}
+    # What `--final` finds not done yet, in the file too: whoever judges the review sees the files, not what a command printed.
+    unfinished = None
+    if "--final" in sys.argv:
+        late = [f"checks/{name}" for name in ("references.md", "pictures.md") if (ROOT / "checks" / name).exists() and (ROOT / "checks" / name).read_text(encoding="utf-8", errors="replace").startswith("Still being")]
+        unfinished = [f"WRONG  {each}" for each in wrong] + [f"OPEN   {name} does not say its kind, how grave it is, or its Fix, and has no findings/{name}.json" for name in unwritten] + [f"OPEN   {name} is still being made" for name in late]
+    delivery = {"version": 1, **({} if unfinished is None else {"unfinished": unfinished}), "paper": {name: about.get(name) for name in ("source", "main", "sha256", "pages", "venue", "code", "pdf_given", "commit")}, **counts, "board": seen[:MOST_SEEN], "views": views, "corrected_lines": words(diff), "corrections": small, "findings": findings, "objections": objections[:MOST_OBJECTIONS], "claims": claims[:MOST_CLAIMS], "questions": questions[:MOST_QUESTIONS], "areas": areas}
     (OUT / "findings.json").write_text(json.dumps(delivery, ensure_ascii=False, indent=1), encoding="utf-8")
     if diff:
         (OUT / "fixes.patch").write_text(diff, encoding="utf-8")
@@ -421,16 +426,10 @@ def main():
         (OUT / "fixes.patch").unlink(missing_ok=True)
     (OUT / "report.md").write_text(report(delivery, bool(diff)), encoding="utf-8")
     print(f"{len(findings)} findings, {len(objections)} objections, {counts['dismissed']} withdrawn, {words(diff)} lines corrected in fixes.patch.")
-    for each in wrong:
-        print(f"WRONG  {each}")
-    if "--final" in sys.argv:
-        late = [f"checks/{name}" for name in ("references.md", "pictures.md") if (ROOT / "checks" / name).exists() and (ROOT / "checks" / name).read_text(encoding="utf-8", errors="replace").startswith("Still being")]
-        for name in unwritten:
-            print(f"OPEN   {name} does not say its kind, how grave it is, or its Fix, and has no findings/{name}.json")
-        for name in late:
-            print(f"OPEN   {name} is still being made")
-        if wrong or late or unwritten:
-            sys.exit(1)
+    for each in [f"WRONG  {each}" for each in wrong] if unfinished is None else unfinished:
+        print(each)
+    if unfinished:
+        sys.exit(1)
 
 
 def report(delivery, patched):
